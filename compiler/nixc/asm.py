@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 The NIX Authors
+"""x86-64 machine-code encoder.
+
+Turns the instruction IR of `x64.py` into bytes.  Every branch, call and
+rip-relative operand uses a 32-bit displacement that is patched later by the
+linker (`elf.py`), so encoding is a single pass.
+"""
+from .x64 import ALU, JCC, SETCC, Mem, Reg, RSP, fmt
+
+ALU_RR = {"add": 0x01, "or": 0x09, "and": 0x21, "sub": 0x29, "xor": 0x31, "cmp": 0x39}
+ALU_EXT = {"add": 0, "or": 1, "and": 4, "sub": 5, "xor": 6, "cmp": 7}
+
+
+def i32(v):
+    if not -(1 << 31) <= v < (1 << 31):
+        raise ValueError(f"immediate {v} does not fit in 32 bits")
+    return (v & 0xFFFFFFFF).to_bytes(4, "little")
+
+
+def enc_rm(opcode, reg, rm, w=1, prefix=b"", force_rex=False):
+    """Encode `opcode /r` with `reg` (int) and an `rm` operand (Reg or Mem).
+    Returns (bytes, fixup) where fixup is (offset, label) for rip operands."""
+    rex = 0x40 | (w << 3) | ((reg >> 3) << 2)
+    fixup = None
+    if isinstance(rm, Reg):
+        rex |= rm.num >> 3
+        tail = bytes([0xC0 | ((reg & 7) << 3) | (rm.num & 7)])
+    elif rm.label:
+        tail = bytes([((reg & 7) << 3) | 5]) + b"\0\0\0\0"
+        fixup = rm.label
+    else:
+        base, disp = rm.base.num, rm.disp
+        rex |= base >> 3
+        lo = base & 7
+        if disp == 0 and lo != 5:
+            mod, d = 0, b""
+        elif -128 <= disp < 128:
+            mod, d = 1, (disp & 0xFF).to_bytes(1, "little")
+        else:
+            mod, d = 2, i32(disp)
+        tail = bytes([(mod << 6) | ((reg & 7) << 3) | lo])
+        if lo == 4:
+            tail += b"\x24"
+        tail += d
+    head = prefix + (bytes([rex]) if rex != 0x40 or force_rex else b"")
+    out = head + opcode + tail
+    return out, ((len(out) - 4, fixup) if fixup else None)
+
+
+def encode(op, a):
+    """Encode one instruction -> (bytes, fixup or None).
+    A fixup is (offset_in_bytes, label); the 32-bit field is pc-relative."""
+    if op == "mov":
+        d, s = a
+        if isinstance(d, Mem):
+            sz = d.size
+            if sz == 8:
+                return enc_rm(b"\x89", s.num, d)
+            if sz == 4:
+                return enc_rm(b"\x89", s.num, d, w=0)
+            if sz == 2:
+                return enc_rm(b"\x89", s.num, d, w=0, prefix=b"\x66")
+            return enc_rm(b"\x88", s.num, d, w=0, force_rex=True)
+        if isinstance(s, Mem):
+            return enc_rm(b"\x8B", d.num, s)
+        if isinstance(s, int):
+            if -(1 << 31) <= s < (1 << 31):
+                b, f = enc_rm(b"\xC7", 0, d)
+                return b + i32(s), f
+            rex = 0x48 | (d.num >> 3)
+            return bytes([rex, 0xB8 + (d.num & 7)]) + (s & (2**64 - 1)).to_bytes(8, "little"), None
+        return enc_rm(b"\x89", s.num, d)
+    if op == "load":
+        r, m, signed = a
+        sz = m.size
+        if sz == 8:
+            return enc_rm(b"\x8B", r.num, m)
+        if sz == 4:
+            return enc_rm(b"\x63", r.num, m) if signed else enc_rm(b"\x8B", r.num, m, w=0)
+        if sz == 2:
+            return enc_rm(b"\x0F\xBF" if signed else b"\x0F\xB7", r.num, m)
+        return enc_rm(b"\x0F\xBE" if signed else b"\x0F\xB6", r.num, m)
+    if op == "ext":
+        kind, r = a
+        if kind == "zx32":
+            return enc_rm(b"\x89", r.num, r, w=0)
+        opc = {"sx8": b"\x0F\xBE", "zx8": b"\x0F\xB6", "sx16": b"\x0F\xBF",
+               "zx16": b"\x0F\xB7", "sx32": b"\x63"}[kind]
+        return enc_rm(opc, r.num, r)
+    if op == "lea":
+        return enc_rm(b"\x8D", a[0].num, a[1])
+    if op in ALU:
+        d, s = a
+        if isinstance(s, int):
+            b, f = enc_rm(b"\x81", ALU_EXT[op], d)
+            return b + i32(s), f
+        return enc_rm(bytes([ALU_RR[op]]), s.num, d)
+    if op == "imul":
+        return enc_rm(b"\x0F\xAF", a[0].num, a[1])
+    if op == "test":
+        return enc_rm(b"\x85", a[1].num, a[0])
+    if op in ("idiv", "div", "neg", "not"):
+        return enc_rm(b"\xF7", {"idiv": 7, "div": 6, "neg": 3, "not": 2}[op], a[0])
+    if op in ("shl", "shr", "sar"):
+        return enc_rm(b"\xD3", {"shl": 4, "shr": 5, "sar": 7}[op], a[0])
+    if op in ("push", "pop"):
+        r = a[0].num
+        base = 0x50 if op == "push" else 0x58
+        return (b"\x41" if r >= 8 else b"") + bytes([base + (r & 7)]), None
+    if op == "cqo":
+        return b"\x48\x99", None
+    if op == "ret":
+        return b"\xC3", None
+    if op == "syscall":
+        return b"\x0F\x05", None
+    if op == "ud2":
+        return b"\x0F\x0B", None
+    if op == "rep_movsb":
+        return b"\xF3\xA4", None
+    if op == "rep_stosb":
+        return b"\xF3\xAA", None
+    if op == "call":
+        return b"\xE8\0\0\0\0", (1, a[0])
+    if op == "jmp":
+        return b"\xE9\0\0\0\0", (1, a[0])
+    if op in JCC:
+        return bytes([0x0F, 0x80 + JCC[op]]) + b"\0\0\0\0", (2, a[0])
+    if op in SETCC:
+        return bytes([0x0F, 0x90 + SETCC[op], 0xC0]), None
+    raise ValueError(f"cannot encode {op}")
+
+
+class Assembled:
+    def __init__(self):
+        self.code = bytearray()
+        self.labels = {}      # name -> offset in the code section
+        self.fixups = []      # (offset of rel32 field, label)
+        self.listing = []     # (offset, bytes, text) per instruction / label
+
+
+def assemble(items):
+    out = Assembled()
+    for it in items:
+        if it[0] == "label":
+            if it[1] in out.labels:
+                raise ValueError(f"duplicate label {it[1]}")
+            out.labels[it[1]] = len(out.code)
+            out.listing.append((len(out.code), b"", it[1] + ":"))
+            continue
+        op, args = it[1], it[2:]
+        data, fix = encode(op, args)
+        # rip-relative Mem operands carry their label in the Mem object
+        if fix and not isinstance(fix[1], str):
+            raise ValueError("bad fixup")
+        if fix is None:
+            for x in args:
+                if isinstance(x, Mem) and x.label:
+                    raise ValueError("rip operand without fixup")
+        start = len(out.code)
+        out.code += data
+        if fix:
+            if isinstance(fix[0], int):
+                out.fixups.append((start + fix[0], fix[1]))
+        out.listing.append((start, data, fmt(op, args)))
+    return out

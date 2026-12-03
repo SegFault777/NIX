@@ -1,0 +1,118 @@
+<p align="center">
+  <img src="assets/logo/NIXWORD_B.png" alt="NIX logo" width="420">
+</p>
+
+# NIX
+
+**NIX** is a mid-level systems programming language. It is high-level enough to
+read comfortably and low-level enough to hold a raw pointer, allocate memory by
+hand, and talk to the kernel. Its syntax is deliberately **unlike C and Rust**:
+no semicolons, no braces, no header files, no preprocessor, keyword-closed
+blocks, postfix dereference, and word operators.
+
+Current development version: **NIX-2612b**
+
+Since NIX-2612b the compiler no longer goes through C. `nixc` generates
+**x86-64 assembly**, encodes it to **machine code** itself, and writes a static
+**Linux ELF** executable. There is no C compiler, assembler, linker or libc in
+the toolchain - only Python 3. The standard library, **libix**, is written in NIX
+on top of raw system calls.
+
+```nix
+module hello
+use ix.io
+
+proc main() -> i32 is
+    io.println("Hello, NIX!")
+    return 0
+end
+```
+
+## Quick start
+
+Requirements: Python 3.8+. Programs run on Linux x86-64 (on Windows, through WSL).
+
+```sh
+git clone <this repository> nix && cd nix
+python3 bin/nixc examples/hello.nix -o hello
+./hello                              # Hello, NIX!   (the binary is ~780 bytes)
+
+python3 bin/nixc -S examples/hello.nix        # show the generated assembly
+python3 bin/nixc --listing examples/hello.nix # address | machine code | assembly
+python3 bin/nixedit examples/hello.nix        # the built-in editor
+make test                                      # regression suite
+```
+
+On Windows (PowerShell or cmd) use `bin\nixc.ps1` / `bin\nixedit.ps1` or
+`bin\nixc.cmd` / `bin\nixedit.cmd`.
+
+## The built-in editor: `nixedit`
+
+A small full-screen terminal editor that works in bash, zsh, PowerShell and
+cmd. Write code, press **F5** to build, **F6** to build and run; compile errors
+are shown in an output pane and the cursor jumps to the failing line. **Ctrl-E**
+opens a command line (`build`, `run`, `asm`, `save`, `open`, `!<any shell
+command>`). See [`docs/user/editor.md`](docs/user/editor.md).
+
+## A taste of NIX
+
+```nix
+use ix.io
+use ix.mem
+
+type Node = struct
+    value: i32
+    next: ^Node          -- ^T is a pointer to T
+end
+
+proc push(head: ^Node, value: i32) -> ^Node is
+    val n: ^Node = cast(^Node, mem.alloc(sizeof(Node)))
+    n^.value = value     -- p^ dereferences
+    n^.next = head
+    return n
+end
+
+proc main() -> i32 is
+    region scratch do    -- freed automatically when the block ends
+        val p: ^i64 = cast(^i64, mem.arena_alloc(scratch, sizeof(i64)))
+        p^ = 42
+        io.print_i64(p^)
+        io.putc('\n')
+    end
+    return 0
+end
+```
+
+## Repository layout
+
+| Path | Contents |
+|------|----------|
+| `compiler/nixc/` | Compiler: lexer, parser, loader, semantic analysis, x86-64 code generator, machine-code encoder, ELF writer, driver |
+| `compiler/nixedit/` | The built-in editor |
+| `libix/src/` | libix, the runtime library, written in NIX (`mem`, `str`, `io`, `math`, `sys`) |
+| `bin/` | Launchers: `nixc`, `nixedit` (+ `.ps1` and `.cmd` for Windows) |
+| `examples/` | Example programs |
+| `tests/` | Regression tests (`cases/`, `errors/`, `test_editor.py`) |
+| `docs/user/` | Tutorials and references for NIX programmers |
+| `docs/dev/` | Compiler, backend, libix and editor internals |
+| `docs/project/` | Philosophy, versioning, roadmap, licensing, changelog |
+| `assets/logo/` | Logo files and their license |
+
+See [`docs/README.md`](docs/README.md) for the documentation index.
+
+## Status
+
+NIX-2612b is the second snapshot. The language is **not stable**; see
+[`docs/project/roadmap.md`](docs/project/roadmap.md). Targets: Linux x86-64.
+Not yet supported: floating point, struct values as parameters or results,
+other CPUs and operating systems.
+
+## Licensing
+
+* Source code, libix and documentation: **GNU GPL v3.0 or later**
+  (see [`LICENSE`](LICENSE)). SPDX: `GPL-3.0-or-later`.
+* The NIX logo (`assets/logo/`): **Creative Commons Attribution 4.0
+  International** (CC BY 4.0), see [`assets/logo/LICENSE`](assets/logo/LICENSE).
+
+Programs compiled with `nixc` contain code from libix, which is
+GPL-3.0-or-later. See [`docs/project/licensing.md`](docs/project/licensing.md).

@@ -1,0 +1,5 @@
+@rem SPDX-License-Identifier: GPL-3.0-or-later
+@rem Copyright (C) 2026 The NIX Authors
+@echo off
+rem Launcher for the NIX compiler (cmd.exe / PowerShell)
+where py >nul 2>nul && (py -3 "%~dp0nixc" %*) || (python "%~dp0nixc" %*)
