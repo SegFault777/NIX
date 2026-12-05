@@ -5,44 +5,44 @@ module ix.io
 use ix.sys
 use ix.str
 
-proc write(fd: i32, buf: ^void, n: usize) -> i64 is
+pub proc write(fd: i32, buf: ^void, n: usize) -> i64 is
     return sys.write(fd, buf, n)
 end
 
-proc read(fd: i32, buf: ^void, n: usize) -> i64 is
+pub proc read(fd: i32, buf: ^void, n: usize) -> i64 is
     return sys.read(fd, buf, n)
 end
 
-proc print(s: ^u8) is
+pub proc print(s: ^u8) is
     sys.write(1, s, str.len(s))
 end
 
-proc println(s: ^u8) is
+pub proc println(s: ^u8) is
     print(s)
     putc('\n')
 end
 
-proc eprint(s: ^u8) is
+pub proc eprint(s: ^u8) is
     sys.write(2, s, str.len(s))
 end
 
-proc eprintln(s: ^u8) is
+pub proc eprintln(s: ^u8) is
     eprint(s)
     sys.write(2, "\n", 1)
 end
 
-proc putc(c: u8) is
+pub proc putc(c: u8) is
     var b: u8 = c
     sys.write(1, @b, 1)
 end
 
-proc print_i64(v: i64) is
+pub proc print_i64(v: i64) is
     var tmp: [24]u8
     val n: usize = str.from_i64(@tmp[0], 24, v)
     sys.write(1, @tmp[0], n)
 end
 
-proc print_u64(v: u64) is
+pub proc print_u64(v: u64) is
     var tmp: [24]u8
     var out: [24]u8
     var n: usize = 0
@@ -62,7 +62,7 @@ proc print_u64(v: u64) is
     sys.write(1, @out[0], n)
 end
 
-proc print_hex(v: u64) is
+pub proc print_hex(v: u64) is
     val digits: ^u8 = "0123456789abcdef"
     var tmp: [16]u8
     var n: usize = 0
@@ -83,7 +83,7 @@ proc print_hex(v: u64) is
     end
 end
 
-proc print_bool(v: bool) is
+pub proc print_bool(v: bool) is
     if v then
         print("true")
     else
@@ -92,7 +92,7 @@ proc print_bool(v: bool) is
 end
 
 -- Read one line (without '\n') into buf; returns its length or -1 at EOF.
-proc read_line(buf: ^u8, cap: usize) -> i64 is
+pub proc read_line(buf: ^u8, cap: usize) -> i64 is
     if cap == 0 then
         return -1
     end

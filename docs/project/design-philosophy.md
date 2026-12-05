@@ -17,8 +17,8 @@ memory, systems programming) but not their *style*.
    allocation, no garbage collector, no runtime beyond libix.
 4. **Safe defaults where free.** Variables are zero-initialised; constants
    (`val`) are the preferred form.
-5. **Scoped ownership helpers.** `region` blocks give arena allocation with
-   automatic release, without a borrow checker.
+5. **Scoped ownership helpers.** `region` blocks and `defer` give automatic
+   release of arenas and other resources, without a borrow checker.
 6. **Small and modular.** The compiler is a handful of small modules; libix is
    one source file per module.
 7. **Own the whole stack.** NIX compiles straight to machine code and talks to
@@ -28,3 +28,9 @@ memory, systems programming) but not their *style*.
 
 * Memory safety guarantees. NIX trusts the programmer, like C.
 * A large standard library. libix stays small and orthogonal.
+
+## Stability
+
+The language is small on purpose so that it can be frozen: edition 2612c fixes
+syntax and semantics, and later editions only add. See
+[spec freeze](spec-freeze.md).

@@ -11,12 +11,17 @@ from dataclasses import dataclass
 from .errors import NixError
 
 KEYWORDS = {
-    "module", "use", "proc", "type", "struct", "const", "var", "val",
+    "module", "use", "pub", "proc", "type", "struct", "enum", "const", "var", "val",
+    "defer", "loop", "match", "when",
     "if", "then", "elif", "else", "while", "do", "for", "in", "end", "is",
     "return", "break", "continue", "region",
     "and", "or", "not", "band", "bor", "bxor", "bnot", "shl", "shr",
     "true", "false", "nil", "cast", "sizeof",
 }
+
+# Words reserved for future editions of the language (see the specification).
+RESERVED = {"asm", "extern", "union", "trait", "impl", "generic", "async", "await",
+            "static", "volatile", "atomic"}
 
 _TOKEN_RE = re.compile(
     r'''
@@ -28,7 +33,7 @@ _TOKEN_RE = re.compile(
     | (?P<ident>[A-Za-z_][A-Za-z0-9_]*)
     | (?P<str>"(?:\\.|[^"\\\n])*")
     | (?P<char>'(?:\\.|[^'\\\n])')
-    | (?P<op>\.\.|->|==|!=|<=|>=|\+=|-=|\*=|/=|[-+*/%<>=(),:.@^\[\]])
+    | (?P<op>\.\.|->|==|!=|<=|>=|\+=|-=|\*=|/=|[-+*/%<>=(),:.@^\[\]{}])
     ''',
     re.X,
 )
@@ -54,6 +59,8 @@ def tokenize(src, filename="<input>"):
             continue
         if kind in ("ws", "comment"):
             continue
+        if kind == "ident" and text in RESERVED:
+            raise NixError(f"'{text}' is reserved for a future edition of the language", line, filename)
         if kind == "ident" and text in KEYWORDS:
             kind = "kw"
         tokens.append(Token(kind, text, line))

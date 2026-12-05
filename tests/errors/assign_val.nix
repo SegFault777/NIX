@@ -1,4 +1,4 @@
--- expect-error: cannot assign to constant
+-- expect-error: cannot modify constant
 proc main() -> i32 is
     val x: i32 = 1
     x = 2

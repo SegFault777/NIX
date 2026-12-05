@@ -5,48 +5,54 @@
 `tokenize()` runs one verbose regex over the source. Token kinds: `ident`,
 `kw`, `int`, `float`, `str`, `char`, `op`, `eof`; each carries a line number.
 `..` is matched before `.`, and float literals need digits on both sides of the
-dot, so `1..10` lexes as `1`, `..`, `10`. Float tokens exist only to give a
-clear "not supported" error.
+dot, so `1..10` lexes as `1`, `..`, `10`. Floats exist only to give a clear
+"not part of the language yet" error. Reserved words (`asm`, `union`, ...)
+raise an error in the lexer.
 
 The parser builds `Node(kind, line, **fields)` objects. Syntax types are
-tuples: `("name", [...])`, `("ptr", T)`, `("arr", expr, T)`; resolved types
-are `types.Type` objects stored in `.ty`.
+tuples: `("name", [...])`, `("ptr", T)`, `("arr", expr, T)`, `("fn", [T], R)`;
+resolved types are `types.Type` objects stored in `.ty`.
 
 * **Newline rule.** Newlines are discarded by the lexer, so ambiguity is
   resolved by line numbers: outside brackets an infix or postfix operator must
   be on the same line as the previous token, and `return` takes a value only
   when it starts on the same line.
-* Expressions use a Pratt parser (`BINOPS`, `UNARY_BP` in `parser.py`).
+* Expressions use a Pratt parser (`BINOPS`, `UNARY_BP`). A path followed by `{`
+  is a struct literal; `[N]T {` starts an array literal; `if` in expression
+  position is an if-expression.
 
 ## Loader
 
 `Loader.load_entry()` parses the entry file, then follows every `use`:
-`ix.<a>.<b>` maps to `libix/src/<a>/<b>.nix`; other paths are searched relative
-to the importing file, then in `-I` directories. Each module is registered
-before its imports are followed, so cyclic imports work. `ix.mem` is always
-loaded because `region` needs it. A `Module` records the aliases created by
-`use` (`io` and `ix.io` for `use ix.io`).
+`ix.<a>` maps to `libix/src/<a>.nix`; other paths are searched relative to the
+importing file, then in `-I` directories. Each module is registered before its
+imports are followed, so cyclic imports work. `ix.mem` is always loaded because
+`region` needs it. Two `use` paths with the same last component are an error.
 
 ## Semantic analysis
 
 `Sema.run()` works in phases over all modules:
 
-1. **declare**: create a `Symbol` for every struct, const, global and proc.
-2. **layout**: compute struct sizes, alignments and field offsets (detects
-   structs that contain themselves; pointers may be recursive).
-3. **resolve**: types of consts (folded to integers), globals, parameters and
-   results.
-4. **check**: for each procedure, walk statements and expressions with a scope
-   stack. Annotations produced:
-   `e.ty` type of every expression; `e.sym` for identifiers and calls;
-   `e.off` field offset; `e.esize` element size for indexing; `e.cty` common
-   type of a binary operation; `e.pmode`/`e.psize` for pointer arithmetic;
-   `decl.sym.off` frame slot; `proc.frame` total frame size.
-5. **entry check**: `main` exists in the entry module with a valid signature.
+1. **declare**: a `Symbol` for every struct, enum, alias, const, global, proc.
+2. **define types**: struct layout, enum values, alias targets. Types are
+   resolved lazily under pointers so that recursive types like `^Node` work;
+   cycles through values are reported.
+3. **resolve**: types of consts (folded), globals (with initializers), and
+   procedure signatures.
+4. **check bodies**: statements and expressions with a scope stack. Per
+   expression the analyzer records `ty` (type) and `cv` (compile-time value
+   or `None`); per identifier `sym`; plus layout facts (`off`, `esize`, `cty`,
+   `pmode/psize` for pointer arithmetic) and hidden temporaries (`tmp`,
+   `argtmp`) for struct literals, struct results and struct arguments.
+5. **frame plan** (`finalize`): promote the most used scalars to callee-saved
+   registers, assign frame offsets to the rest.
+6. **entry check**: `main` exists with a valid signature.
 
-Typing rules live in `assignable()` (implicit conversions) and `binary()`
-(promotion via `types.promote`). Compound assignments are checked by building
-a synthetic `bin` node (`s.bin`), which the generator reuses.
+Visibility is enforced in `find()`: a name of another module must be `pub`.
+
+Constant folding happens in two places: `const_eval` for declarations and
+`_cv` for expressions (so `1 shl 10 + x` folds the constant part and the
+generator emits immediates).
 
 ## Code generation
 

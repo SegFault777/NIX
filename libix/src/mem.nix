@@ -100,7 +100,7 @@ proc alloc_large(n: usize) -> ^void is
 end
 
 -- Allocate n bytes (16-byte aligned); nil on failure.
-proc alloc(n: usize) -> ^void is
+pub proc alloc(n: usize) -> ^void is
     var size: usize = n
     if size == 0 then
         size = 1
@@ -128,7 +128,7 @@ proc alloc(n: usize) -> ^void is
 end
 
 -- Release memory from alloc/calloc/realloc; free(nil) does nothing.
-proc free(p: ^void) is
+pub proc free(p: ^void) is
     if p == nil then
         return
     end
@@ -166,7 +166,7 @@ proc free(p: ^void) is
     end
 end
 
-proc calloc(count: usize, size: usize) -> ^void is
+pub proc calloc(count: usize, size: usize) -> ^void is
     if size != 0 and count > 0xFFFFFFFFFFFFFFFF / size then
         return nil
     end
@@ -178,7 +178,7 @@ proc calloc(count: usize, size: usize) -> ^void is
     return p
 end
 
-proc realloc(p: ^void, n: usize) -> ^void is
+pub proc realloc(p: ^void, n: usize) -> ^void is
     if p == nil then
         return alloc(n)
     end
@@ -205,7 +205,7 @@ end
 
 -- Raw memory operations ------------------------------------------------
 
-proc copy(dst: ^void, src: ^void, n: usize) -> ^void is
+pub proc copy(dst: ^void, src: ^void, n: usize) -> ^void is
     val d: ^u8 = cast(^u8, dst)
     val s: ^u8 = cast(^u8, src)
     var i: usize = 0
@@ -217,7 +217,7 @@ proc copy(dst: ^void, src: ^void, n: usize) -> ^void is
 end
 
 -- Like copy, but the ranges may overlap.
-proc move(dst: ^void, src: ^void, n: usize) -> ^void is
+pub proc move(dst: ^void, src: ^void, n: usize) -> ^void is
     val d: ^u8 = cast(^u8, dst)
     val s: ^u8 = cast(^u8, src)
     if d < s then
@@ -232,7 +232,7 @@ proc move(dst: ^void, src: ^void, n: usize) -> ^void is
     return dst
 end
 
-proc set(dst: ^void, value: u8, n: usize) -> ^void is
+pub proc set(dst: ^void, value: u8, n: usize) -> ^void is
     val d: ^u8 = cast(^u8, dst)
     var i: usize = 0
     while i < n do
@@ -242,7 +242,7 @@ proc set(dst: ^void, value: u8, n: usize) -> ^void is
     return dst
 end
 
-proc compare(a: ^void, b: ^void, n: usize) -> i32 is
+pub proc compare(a: ^void, b: ^void, n: usize) -> i32 is
     val x: ^u8 = cast(^u8, a)
     val y: ^u8 = cast(^u8, b)
     var i: usize = 0
@@ -263,14 +263,14 @@ type arena_chunk = struct
     used: usize
 end
 
-type arena = struct
+pub type arena = struct
     head: ^arena_chunk
     chunk_size: usize
 end
 
 const CHUNK_HDR: usize = (sizeof(arena_chunk) + 15) band bnot 15
 
-proc arena_new(chunk_size: usize) -> ^arena is
+pub proc arena_new(chunk_size: usize) -> ^arena is
     val a: ^arena = cast(^arena, alloc(sizeof(arena)))
     if a == nil then
         return nil
@@ -284,7 +284,7 @@ proc arena_new(chunk_size: usize) -> ^arena is
 end
 
 -- Bump-allocate n bytes (16-byte aligned) from the arena.
-proc arena_alloc(a: ^arena, n: usize) -> ^void is
+pub proc arena_alloc(a: ^arena, n: usize) -> ^void is
     var size: usize = n
     if size == 0 then
         size = 1
@@ -310,7 +310,7 @@ proc arena_alloc(a: ^arena, n: usize) -> ^void is
 end
 
 -- Release every chunk but keep the arena itself.
-proc arena_reset(a: ^arena) is
+pub proc arena_reset(a: ^arena) is
     var c: ^arena_chunk = a^.head
     while c != nil do
         val next: ^arena_chunk = c^.next
@@ -320,7 +320,7 @@ proc arena_reset(a: ^arena) is
     a^.head = nil
 end
 
-proc arena_free(a: ^arena) is
+pub proc arena_free(a: ^arena) is
     if a == nil then
         return
     end

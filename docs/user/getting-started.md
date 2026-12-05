@@ -48,6 +48,7 @@ wsl ./hello.elf                       # run the Linux program through WSL
 | `--listing` | Print `address  machine-code  assembly` for every instruction |
 | `--run` | Run the program after building |
 | `-I DIR` | Extra directory searched for modules |
+| `--edition E` | Language edition to compile (only `2612c`) |
 | `--version` | Print the NIX version |
 
 ## Looking at what the compiler does
@@ -65,4 +66,5 @@ GNU `as -msyntax=intel`.
 Errors are reported as `file:line: error: message`, for example
 `prog.nix:3: error: cannot use ^u8 where i32 is expected`.
 
-Next: the [language tour](language-tour.md) and the [editor](editor.md).
+Next: the [language tour](language-tour.md), the
+[language specification](language-specification.md) and the [editor](editor.md).

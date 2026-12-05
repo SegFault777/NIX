@@ -99,5 +99,10 @@ class Loader:
         for it in mod.items:
             if it.kind == "use":
                 target = self._load(it.path, mod.filename, it.line, mod.filename)
+                prev = mod.aliases.get((it.path[-1],))
+                if prev is not None and prev is not target:
+                    raise NixError(f"'{it.path[-1]}' already names module '{prev.name}'; "
+                                   f"the last component of each 'use' path must be unique", it.line,
+                                   mod.filename)
                 mod.aliases[tuple(it.path)] = target
                 mod.aliases[(it.path[-1],)] = target

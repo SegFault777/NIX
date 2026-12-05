@@ -4,6 +4,7 @@
 # Run the NIX regression suite:
 #   tests/cases/*.nix   compiled, run, stdout compared with the .out file
 #   tests/errors/*.nix  must fail to compile with the message named in line 1
+#   tests/fuzz_expr.py   random integer programs checked against a semantic model
 #   tests/test_editor.py headless editor tests
 # Exit status is non-zero if anything fails.
 cd "$(dirname "$0")/.." || exit 1
@@ -34,6 +35,8 @@ for src in tests/errors/*.nix; do
         bad "error/$name (got: $(head -1 "$tmp/err.txt"))"
     fi
 done
+
+if python3 tests/fuzz_expr.py 40 > "$tmp/fuzz.txt" 2>&1; then ok "fuzz (40 random programs vs. semantic model)"; else bad "fuzz"; cat "$tmp/fuzz.txt"; fi
 
 if python3 -m unittest tests.test_editor > "$tmp/ed.txt" 2>&1; then ok "editor"; else bad "editor"; cat "$tmp/ed.txt"; fi
 

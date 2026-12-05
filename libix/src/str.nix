@@ -4,7 +4,7 @@
 module ix.str
 use ix.mem
 
-proc len(s: ^u8) -> usize is
+pub proc len(s: ^u8) -> usize is
     var n: usize = 0
     while s[n] != 0 do
         n += 1
@@ -12,7 +12,7 @@ proc len(s: ^u8) -> usize is
     return n
 end
 
-proc compare(a: ^u8, b: ^u8) -> i32 is
+pub proc compare(a: ^u8, b: ^u8) -> i32 is
     var i: usize = 0
     while a[i] != 0 and a[i] == b[i] do
         i += 1
@@ -20,11 +20,11 @@ proc compare(a: ^u8, b: ^u8) -> i32 is
     return cast(i32, a[i]) - cast(i32, b[i])
 end
 
-proc equal(a: ^u8, b: ^u8) -> bool is
+pub proc equal(a: ^u8, b: ^u8) -> bool is
     return compare(a, b) == 0
 end
 
-proc copy(dst: ^u8, src: ^u8) -> ^u8 is
+pub proc copy(dst: ^u8, src: ^u8) -> ^u8 is
     var i: usize = 0
     while src[i] != 0 do
         dst[i] = src[i]
@@ -34,13 +34,13 @@ proc copy(dst: ^u8, src: ^u8) -> ^u8 is
     return dst
 end
 
-proc append(dst: ^u8, src: ^u8) -> ^u8 is
+pub proc append(dst: ^u8, src: ^u8) -> ^u8 is
     copy(dst + len(dst), src)
     return dst
 end
 
 -- First occurrence of c in s, or nil.
-proc find_char(s: ^u8, c: u8) -> ^u8 is
+pub proc find_char(s: ^u8, c: u8) -> ^u8 is
     var i: usize = 0
     while s[i] != 0 do
         if s[i] == c then
@@ -55,7 +55,7 @@ proc find_char(s: ^u8, c: u8) -> ^u8 is
 end
 
 -- Heap copy of s; release with mem.free.
-proc dup(s: ^u8) -> ^u8 is
+pub proc dup(s: ^u8) -> ^u8 is
     val n: usize = len(s) + 1
     val p: ^u8 = cast(^u8, mem.alloc(n))
     if p != nil then
@@ -64,7 +64,7 @@ proc dup(s: ^u8) -> ^u8 is
     return p
 end
 
-proc to_i64(s: ^u8) -> i64 is
+pub proc to_i64(s: ^u8) -> i64 is
     var neg: bool = false
     var v: i64 = 0
     var i: usize = 0
@@ -83,7 +83,7 @@ proc to_i64(s: ^u8) -> i64 is
 end
 
 -- Write v as decimal into buf; returns the length, or 0 if cap is too small.
-proc from_i64(buf: ^u8, cap: usize, v: i64) -> usize is
+pub proc from_i64(buf: ^u8, cap: usize, v: i64) -> usize is
     var tmp: [24]u8
     var n: usize = 0
     var u: u64 = cast(u64, v)

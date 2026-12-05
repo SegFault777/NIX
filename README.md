@@ -10,9 +10,13 @@ hand, and talk to the kernel. Its syntax is deliberately **unlike C and Rust**:
 no semicolons, no braces, no header files, no preprocessor, keyword-closed
 blocks, postfix dereference, and word operators.
 
-Current development version: **NIX-2612b**
+Current version: **NIX-2612c** - language edition **2612c is frozen**
+(see the [language specification](docs/user/language-specification.md))
 
-Since NIX-2612b the compiler no longer goes through C. `nixc` generates
+Since NIX-2612b the compiler no longer goes through C, and since NIX-2612c it
+generates **register-based** code (promoted locals, fused compare-and-branch,
+addressing modes) instead of a stack machine: about 2.4x faster programs and
+half-size binaries than 2612b. `nixc` generates
 **x86-64 assembly**, encodes it to **machine code** itself, and writes a static
 **Linux ELF** executable. There is no C compiler, assembler, linker or libc in
 the toolchain - only Python 3. The standard library, **libix**, is written in NIX
@@ -102,10 +106,14 @@ See [`docs/README.md`](docs/README.md) for the documentation index.
 
 ## Status
 
-NIX-2612b is the second snapshot. The language is **not stable**; see
-[`docs/project/roadmap.md`](docs/project/roadmap.md). Targets: Linux x86-64.
-Not yet supported: floating point, struct values as parameters or results,
-other CPUs and operating systems.
+NIX-2612c freezes the language: syntax and semantics of edition 2612c are
+fixed and later editions only add features
+([freeze policy](docs/project/spec-freeze.md)). The language has: modules with
+`pub` visibility, structs (by value, literals), enums, type aliases, procedure
+values, `match`, `defer`, `region`, `loop`, if-expressions, constants and
+initialised globals. See [`docs/project/roadmap.md`](docs/project/roadmap.md)
+for what comes next. Target: Linux x86-64. Not yet in the language: floating
+point (reserved), slices, generics, other CPUs and operating systems.
 
 ## Licensing
 

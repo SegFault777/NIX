@@ -1,7 +1,8 @@
 # libix internals
 
 libix is plain NIX (`libix/src/*.nix`), one file per module, built on the
-`syscall` intrinsic. It is compiled together with every program; unused
+`syscall` intrinsic. Only the documented API is `pub`; helpers such as
+`align_up`, `split` and `grow` are private to `ix.mem`. It is compiled together with every program; unused
 procedures are dropped by reachability analysis.
 
 ## Allocator (`mem.nix`)

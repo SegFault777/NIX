@@ -1,26 +1,29 @@
 # Roadmap
 
-Status of NIX-2612b: native x86-64 backend and libix in NIX. Items are in rough
-priority order and are not promises.
+Status of NIX-2612c: language edition 2612c frozen, register-based x86-64
+backend, libix in NIX. Items are in rough priority order and are not promises.
+Language items become new **editions** (see [spec freeze](spec-freeze.md)); all
+of them are expressible without changing the meaning of 2612c programs.
 
-## Language
+## Language (future editions)
 
-* Floating point (`f32`, `f64`) with SSE2 code generation.
-* Struct values as parameters and results; struct and array literals.
-* Enums, tagged unions, function pointers.
-* `defer` statements and labeled `break`.
-* Visibility control (`pub`) for modules.
-* Generics or compile-time parameters.
-* Inline assembly blocks (`asm`), now that the compiler has its own assembler.
+* Floating point (`f32`, `f64`, reserved) with SSE2 code generation.
+* Slices (`[]T`, pointer + length) and `for x in slice`.
+* Tagged unions (`union`, reserved) and exhaustive `match` on them.
+* Generics / compile-time parameters (`generic`, reserved).
+* Inline assembly (`asm`, reserved) now that the compiler has its own assembler.
+* Foreign linkage (`extern`, reserved) for non-NIX libraries.
+* Labeled `break` and `continue`; multiple return values.
 * Checked arithmetic modes.
 
 ## Compiler
 
-* Register allocation and peephole optimisation (the stack machine is simple
-  but slow); smaller immediates (`imm8`, `mov r32,imm32`).
+* Optimiser: common-subexpression and bounds elimination, inlining of small
+  procedures, better instruction selection (`lea` for adds, `cmov`).
+* Linear-scan allocation of more than five promoted variables and of pool
+  registers across calls (callee-saved temporaries).
 * Self-hosting: rewrite the compiler in NIX.
-* More targets: AArch64, Windows PE and macOS Mach-O output (the editor and
-  launchers already work there; only the produced executables differ).
+* More targets: AArch64; Windows PE and macOS Mach-O output.
 * Debug information (DWARF) and symbol tables in the ELF.
 
 ## libix
@@ -34,4 +37,4 @@ priority order and are not promises.
 
 * nixedit: search and replace, multiple buffers, mouse, jump-to-definition.
 * Package manager and build tool (`nix build`).
-* Language specification document and conformance tests.
+* Formatter (`nix fmt`) and a language server.

@@ -3,7 +3,7 @@
 libix is the NIX runtime library, the counterpart of libc. It is **written in
 NIX** and talks to the Linux kernel directly through the `syscall` intrinsic:
 no libc, no C. In NIX code a module is imported with `use ix.<module>` and
-functions are called as `<module>.<function>`. Only the procedures a program
+functions are called as `<module>.<function>`. Every name documented here is `pub`. Only the procedures a program
 actually uses end up in its executable.
 
 ## ix.mem

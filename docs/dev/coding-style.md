@@ -15,7 +15,8 @@
 ## NIX (libix, examples and tests)
 
 * One module per file in `libix/src/`, starting with `module ix.<name>`.
-* Document every public procedure with a `--` comment line above it.
+* Document every public procedure with a `--` comment line above it, and mark
+  the public API `pub`; helpers stay private.
 * Keep libix self-contained: only `ix.sys` may use raw `syscall`s for I/O
   primitives; other modules build on it.
 

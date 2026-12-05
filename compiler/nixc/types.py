@@ -36,6 +36,22 @@ class Arr(Type):
         self.n, self.of = n, of
 
 
+class EnumT(Type):
+    kind = "enum"
+
+    def __init__(self, name, sym=None):
+        self.name, self.sym = name, sym
+        self.base = I32
+        self.members = []       # (name, value)
+
+
+class FnT(Type):
+    kind = "fn"
+
+    def __init__(self, params, ret):
+        self.params, self.ret = params, ret
+
+
 class Struct(Type):
     kind = "struct"
 
@@ -62,11 +78,25 @@ _BY_SHAPE = {(t.size, t.signed): t for t in (I8, I16, I32, I64, U8, U16, U32, U6
 
 
 def is_intlike(t):
-    return t.kind in ("int", "lit", "bool")
+    return t.kind in ("int", "lit", "bool", "enum")
 
 
 def is_scalar(t):
-    return t.kind in ("int", "lit", "bool", "ptr", "nil")
+    return t.kind in ("int", "lit", "bool", "enum", "ptr", "nil", "fn")
+
+
+def rep(t):
+    """Machine representation: enums use their base, bool is a byte."""
+    if t.kind == "enum":
+        return t.base
+    if t.kind == "bool":
+        return U8
+    return t
+
+
+def is_signed(t):
+    r = rep(t)
+    return r.kind == "int" and r.signed or r.kind == "lit"
 
 
 def is_aggregate(t):
@@ -83,7 +113,9 @@ def size_of(t):
         return t.n * size_of(t.of)
     if k == "struct":
         return t.size
-    return t.size if k in ("int", "bool", "lit", "nil") else 8 if k == "ptr" else 0
+    if k == "enum":
+        return t.base.size
+    return t.size if k in ("int", "bool", "lit", "nil") else 8 if k in ("ptr", "fn") else 0
 
 
 def align_of(t):
@@ -107,13 +139,15 @@ def same(a, b):
         return same(a.to, b.to)
     if a.kind == "arr":
         return a.n == b.n and same(a.of, b.of)
+    if a.kind == "fn":
+        return (len(a.params) == len(b.params) and same(a.ret, b.ret)
+                and all(same(x, y) for x, y in zip(a.params, b.params)))
     return False
 
 
 def promote(a, b):
     """C-like usual arithmetic conversions for integers."""
-    a = U8 if a.kind == "bool" else a
-    b = U8 if b.kind == "bool" else b
+    a, b = rep(a), rep(b)
     if a is LIT and b is LIT:
         return LIT
     if a is LIT:
@@ -134,4 +168,7 @@ def type_str(t):
         return "^" + type_str(t.to)
     if k == "arr":
         return f"[{t.n}]{type_str(t.of)}"
+    if k == "fn":
+        ps = ", ".join(type_str(p) for p in t.params)
+        return f"proc({ps})" + ("" if t.ret is VOID else f" -> {type_str(t.ret)}")
     return t.name

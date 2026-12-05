@@ -1,4 +1,4 @@
-# NIX documentation (NIX-2612b)
+# NIX documentation (NIX-2612c)
 
 All documentation is written in English.
 
@@ -6,7 +6,7 @@ All documentation is written in English.
 
 * [Getting started](user/getting-started.md) - run the compiler, first program
 * [Language tour](user/language-tour.md) - the language by example
-* [Language reference](user/language-reference.md) - syntax and semantics
+* [**Language specification**](user/language-specification.md) - normative, edition 2612c, **frozen**
 * [libix reference](user/libix-reference.md) - the standard library
 * [The nixedit editor](user/editor.md) - editing and building from the terminal
 
@@ -14,16 +14,17 @@ All documentation is written in English.
 
 * [Architecture](dev/architecture.md) - how the pieces fit together
 * [Compiler internals](dev/compiler-internals.md) - every compiler stage
-* [x86-64 backend](dev/x86-64-backend.md) - code generation, ABI, encoder, ELF
+* [x86-64 backend](dev/x86-64-backend.md) - registers, ABI, encoder, ELF
 * [libix internals](dev/libix-internals.md) - allocator and arena design
 * [Editor internals](dev/editor-internals.md)
-* [Building and testing](dev/building-and-testing.md)
+* [Building and testing](dev/building-and-testing.md) - includes spec-to-test map
 * [Coding style](dev/coding-style.md)
 * [Contributing](dev/contributing.md)
 
 ## About the project: `project/`
 
 * [Design philosophy](project/design-philosophy.md)
+* [Language specification freeze](project/spec-freeze.md)
 * [Versioning](project/versioning.md)
 * [Roadmap](project/roadmap.md)
 * [Licensing](project/licensing.md)

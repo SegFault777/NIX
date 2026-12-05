@@ -11,7 +11,7 @@ from .codegen import CodeGen
 from .errors import NixError
 from .loader import Loader
 from .sema import Sema
-from .version import NIX_VERSION
+from .version import EDITION, NIX_VERSION
 
 
 def nix_home():
@@ -61,6 +61,7 @@ def main(argv=None):
                     help="print address / machine code / assembly for every instruction")
     ap.add_argument("--run", action="store_true", help="run the program after building (Linux)")
     ap.add_argument("-I", dest="include", action="append", default=[], help="module search directory")
+    ap.add_argument("--edition", default=EDITION, help=f"language edition (only {EDITION})")
     ap.add_argument("--version", action="store_true")
     args = ap.parse_args(argv)
 
@@ -69,6 +70,8 @@ def main(argv=None):
         return 0
     if not args.input:
         ap.error("no input file")
+    if args.edition != EDITION:
+        ap.error(f"unsupported language edition '{args.edition}' (this compiler implements {EDITION})")
     try:
         cg = compile_program(args.input, args.include)
         if args.emit_asm:

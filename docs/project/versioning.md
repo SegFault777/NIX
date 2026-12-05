@@ -2,17 +2,28 @@
 
 NIX releases are named **NIX-YYMMx**:
 
-* `YY` - two-digit year,
-* `MM` - two-digit month of the release cycle,
+* `YY` - two-digit year (`26` = 2026),
+* `MM` - month of the release cycle (`01`-`12`),
 * `x` - a lowercase letter naming the revision inside the cycle
   (`a` is the first, `b` the next, ...).
 
-`NIX-2612a` and `NIX-2612b` are the first two revisions of the December 2026
-cycle; `NIX-2612b` is the current in-development version.
+`NIX-2612a`, `NIX-2612b` and `NIX-2612c` are the first three revisions of the
+December 2026 cycle; `NIX-2612c` is the current version.
+
+## Language edition and release
+
+The **language edition** has the same form as a release name without the
+prefix (`2612c`). It names the version of the language specification, which
+changes much less often than the compiler. Edition `2612c` is
+[frozen](spec-freeze.md). A release implements one or more editions;
+`nixc --version` prints the release, `nixc --edition 2612c` selects the edition.
 
 ## Rules
 
-* The version string lives in `compiler/nixc/version.py`.
-* Until a stable release is announced, any revision may change the language
-  or libix API. Changes are recorded in the [changelog](changelog.md).
-* `nixc --version` prints the version of the compiler; the editor shows it in its top bar.
+* The version string and edition live in `compiler/nixc/version.py`.
+* Before the language freeze (2612a, 2612b) any revision could change the
+  language. From edition 2612c on the language only grows (see the
+  [freeze policy](spec-freeze.md)); the compiler, libix and tools may change
+  freely.
+* libix has no separate version; it ships with the release.
+* Changes are recorded in the [changelog](changelog.md).

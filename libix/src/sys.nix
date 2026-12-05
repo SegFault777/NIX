@@ -9,12 +9,12 @@ type timespec = struct
 end
 
 -- Terminate the process immediately (exit_group).
-proc exit(code: i32) is
+pub proc exit(code: i32) is
     syscall(231, code)
 end
 
 -- Write n bytes to fd; returns the byte count or -1.
-proc write(fd: i32, buf: ^void, n: usize) -> i64 is
+pub proc write(fd: i32, buf: ^void, n: usize) -> i64 is
     val p: ^u8 = cast(^u8, buf)
     var done: usize = 0
     while done < n do
@@ -28,7 +28,7 @@ proc write(fd: i32, buf: ^void, n: usize) -> i64 is
 end
 
 -- Read up to n bytes from fd; returns bytes read, 0 at EOF, -1 on error.
-proc read(fd: i32, buf: ^void, n: usize) -> i64 is
+pub proc read(fd: i32, buf: ^void, n: usize) -> i64 is
     val r: i64 = syscall(0, fd, buf, n)
     if r < 0 then
         return -1
@@ -37,7 +37,7 @@ proc read(fd: i32, buf: ^void, n: usize) -> i64 is
 end
 
 -- Print "panic: <msg>" to stderr and abort.
-proc panic(msg: ^u8) is
+pub proc panic(msg: ^u8) is
     var n: usize = 0
     while msg[n] != 0 do
         n += 1
@@ -50,14 +50,14 @@ proc panic(msg: ^u8) is
 end
 
 -- Monotonic clock in nanoseconds.
-proc time_ns() -> u64 is
+pub proc time_ns() -> u64 is
     var ts: timespec
     syscall(228, 1, @ts)
     return cast(u64, ts.sec) * 1000000000 + cast(u64, ts.nsec)
 end
 
 -- Map n bytes of anonymous read/write memory; nil on failure.
-proc mmap(n: usize) -> ^void is
+pub proc mmap(n: usize) -> ^void is
     val r: i64 = syscall(9, 0, n, 3, 34, -1, 0)
     if r < 0 then
         return nil
@@ -65,6 +65,6 @@ proc mmap(n: usize) -> ^void is
     return cast(^void, r)
 end
 
-proc munmap(p: ^void, n: usize) is
+pub proc munmap(p: ^void, n: usize) is
     syscall(11, p, n)
 end
