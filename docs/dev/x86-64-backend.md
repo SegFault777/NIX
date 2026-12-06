@@ -128,3 +128,11 @@ next page  .data   (file backed)       \  one PT_LOAD, R+W
 * On a benchmark set (recursive `fib(35)`, a prime sieve, Collatz, small matrix
   products) 2612c runs about 2.4x faster than 2612b and produces binaries about
   half the size.
+
+## 2612d regression check
+
+Compiling the 14 programs of the `edition-2612c/*` loop with `--edition 2612c`
+and `--edition 2612d` yields **byte-identical executables** (checked with
+`cmp`, December 2026), and a CPU-bound loop plus recursive `fib(35)` runs in the
+same time under both. The 2612d additions (slices, generics, unions, labels,
+ranges, statics) only add code for programs that use them.

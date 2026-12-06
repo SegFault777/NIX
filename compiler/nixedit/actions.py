@@ -9,6 +9,7 @@ from pathlib import Path
 
 from nixc.driver import compile_program
 from nixc.errors import NixError
+from nixfmt import FormatError, format_source
 
 
 def exe_path(src):
@@ -77,3 +78,44 @@ def shell_command(cmd, cwd=None):
     except OSError as e:
         return [f"-- {e}"]
     return (p.stdout + p.stderr).splitlines() + [f"-- exit code {p.returncode}"]
+
+
+def project_root(path):
+    """Directory of the `nix.toml` project containing `path`, or None."""
+    from nixpkg import manifest as mf
+    try:
+        return mf.find_root(Path(path).resolve().parent)
+    except mf.ManifestError:
+        return None
+
+
+def build_project(root, src):
+    """Build the whole project like `nix build`.  Returns the same tuple as `build`."""
+    import contextlib
+    import io
+
+    from nixpkg.manifest import ManifestError
+    from nixpkg.project import BuildError, Project
+    from nixpkg.registry import RegistryError
+
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(log):
+            proj = Project(root)
+            built = proj.build(proj.plan())
+    except NixError as e:
+        same = Path(e.filename).resolve() == Path(src).resolve()
+        lines = [l for l in log.getvalue().splitlines() if l.strip()] + [str(e)]
+        return False, lines, None, (e.line if same and e.line else None)
+    except (BuildError, ManifestError, RegistryError) as e:
+        return False, [f"error: {e}"], None, None
+    lines = [l.strip() for l in log.getvalue().splitlines() if l.strip()]
+    return True, lines, (str(built[0][1]) if built else None), None
+
+
+def format_text(text):
+    """-> (formatted text, error message or None)."""
+    try:
+        return format_source(text), None
+    except FormatError as e:
+        return text, str(e)

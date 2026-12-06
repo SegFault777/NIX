@@ -33,7 +33,7 @@ end
 
 proc touch(v: Vec) -> i64 is
     var local: Vec = v
-    local.x = 999            -- modifies the private copy only
+    local.x = 999  -- modifies the private copy only
     return local.x
 end
 

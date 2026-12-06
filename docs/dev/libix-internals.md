@@ -5,6 +5,15 @@ libix is plain NIX (`libix/src/*.nix`), one file per module, built on the
 `align_up`, `split` and `grow` are private to `ix.mem`. It is compiled together with every program; unused
 procedures are dropped by reachability analysis.
 
+## Generic modules (2612d)
+
+`vec.nix` (`Vec[T]`: `data`, `len`, `cap`, doubling growth starting at 4 via
+`mem.realloc`) and `slice.nix` (`copy fill reverse sort`) are generic NIX code;
+they are instantiated per element type in the program that uses them.
+`sort` is a quicksort that falls back to insertion sort for short ranges and
+takes a `proc(T, T) -> bool`. `io.print_bytes` writes `s.ptr`, `s.len` with
+`sys.write`.
+
 ## Allocator (`mem.nix`)
 
 A first-fit, free-list allocator on `mmap` (syscall 9).

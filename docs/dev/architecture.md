@@ -1,6 +1,6 @@
 # Architecture
 
-NIX-2612c is a self-contained native compiler written in Python. It produces
+NIX-2612d is a self-contained native compiler written in Python. It produces
 static Linux x86-64 executables with no external tools:
 
 ```
@@ -35,6 +35,8 @@ static Linux x86-64 executables with no external tools:
 | `nixc/codegen.py` | Register-based code generator ([details](x86-64-backend.md)) |
 | `nixc/driver.py` | Command line, `--run`, listing, `--edition` |
 | `nixedit/*` | The editor ([editor internals](editor-internals.md)) |
+| `nixfmt/format.py` | `nix fmt`: token-preserving line formatter ([details](tools-internals.md)) |
+| `nixpkg/*` | `nix` project tool: manifest, resolver, lock file, registry, tests ([details](tools-internals.md)) |
 | `libix/src/*.nix` | Runtime library written in NIX |
 
 ## Design decisions

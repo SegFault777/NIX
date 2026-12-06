@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The NIX Authors
-"""Recursive-descent / Pratt parser for NIX."""
+"""Recursive-descent / Pratt parser for NIX (language editions 2612c and 2612d)."""
 from .ast import Node
 from .errors import NixError
 
@@ -17,13 +17,34 @@ BINOPS = {
 UNARY_BP = 11
 ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
 BLOCK_END = ("end", "elif", "else", "when")
+LOOP_KW = ("while", "for", "loop")
+
+
+def node_to_type(node):
+    """Reinterpret an expression node as a syntactic type (generic arguments)."""
+    k = node.kind
+    if k == "typeexpr":
+        return node.tsyn
+    names = []
+    n = node
+    while n.kind == "member":
+        names.append(n.name)
+        n = n.e
+    if n.kind == "ident":
+        return ("name", [n.name] + names[::-1])
+    if k == "index" and getattr(node, "targs", None):
+        base = node_to_type(node.e)
+        if base[0] == "name":
+            return ("gen", base[1], [node_to_type(a) for a in node.targs])
+    raise NixError("expected a type", node.line)
 
 
 class Parser:
-    def __init__(self, tokens, filename="<input>"):
+    def __init__(self, tokens, filename="<input>", edition="2612d"):
         self.toks = tokens
         self.i = 0
         self.fn = filename
+        self.edition = edition
         self.depth = 0  # >0 inside () [] {}: expressions may span lines
 
     # ---- token helpers -------------------------------------------------
@@ -34,9 +55,16 @@ class Parser:
     def err(self, msg, tok=None):
         raise NixError(msg, (tok or self.tok).line, self.fn)
 
+    def need_edition(self, what, tok=None):
+        if self.edition < "2612d":
+            self.err(f"{what} requires language edition 2612d", tok)
+
     def at(self, text):
         t = self.tok
         return t.kind in ("kw", "op") and t.text == text
+
+    def peek(self, n=1):
+        return self.toks[min(self.i + n, len(self.toks) - 1)]
 
     def advance(self):
         t = self.tok
@@ -60,13 +88,28 @@ class Parser:
 
     def dotted(self):
         names = [self.ident()]
-        while self.at(".") and self.toks[self.i + 1].kind == "ident":
+        while self.at(".") and self.peek().kind == "ident":
             self.advance()
             names.append(self.ident())
         return names
 
     def at_block_end(self):
         return self.tok.kind == "eof" or any(self.at(k) for k in BLOCK_END)
+
+    def tparams(self):
+        """Optional generic parameter list `[T, U]` after a declaration name."""
+        names = []
+        if self.at("["):
+            self.need_edition("generic declarations")
+            self.advance()
+            while not self.at("]"):
+                names.append(self.ident())
+                if not self.accept(","):
+                    break
+            self.expect("]")
+            if not names:
+                self.err("expected a type parameter name")
+        return names
 
     # ---- top level -----------------------------------------------------
     def parse_program(self):
@@ -80,7 +123,13 @@ class Parser:
         if self.accept("module"):
             return Node("module", t.line, path=self.dotted())
         if self.accept("use"):
-            return Node("use", t.line, path=self.dotted())
+            path = self.dotted()
+            alias = None
+            if self.tok.kind == "ident" and self.tok.text == "as" and self.tok.line == t.line:
+                self.need_edition("'use ... as'")
+                self.advance()
+                alias = self.ident()
+            return Node("use", t.line, path=path, alias=alias)
         pub = bool(self.accept("pub"))
         t = self.tok
         if self.accept("proc"):
@@ -110,8 +159,12 @@ class Parser:
 
     def type_decl(self, line):
         name = self.ident()
+        tparams = self.tparams()
         self.expect("=")
-        if self.accept("struct"):
+        union = self.at("union")
+        if union:
+            self.need_edition("'union'")
+        if self.accept("struct") or self.accept("union"):
             fields = []
             while not self.at("end"):
                 fname = self.ident()
@@ -119,7 +172,9 @@ class Parser:
                 fields.append((fname, self.type()))
                 self.accept(",")
             self.expect("end")
-            return Node("struct", line, name=name, fields=fields)
+            return Node("struct", line, name=name, fields=fields, union=union, tparams=tparams)
+        if tparams:
+            self.err("only structs and unions can be generic", self.toks[self.i - 1])
         if self.accept("enum"):
             base = None
             if self.accept("("):
@@ -132,11 +187,12 @@ class Parser:
                 members.append((mname, val))
                 self.accept(",")
             self.expect("end")
-            return Node("enum", line, name=name, base=base, members=members)
-        return Node("alias", line, name=name, tsyn=self.type())
+            return Node("enum", line, name=name, base=base, members=members, tparams=[])
+        return Node("alias", line, name=name, tsyn=self.type(), tparams=[])
 
     def signature(self, line):
         name = self.ident()
+        tparams = self.tparams()
         self.expect("(")
         params = []
         while not self.at(")"):
@@ -147,12 +203,19 @@ class Parser:
                 break
         self.expect(")")
         ret = self.type() if self.accept("->") else ("name", ["void"])
-        return Node("proc", line, name=name, params=params, ret=ret, body=None, pub=False)
+        return Node("proc", line, name=name, params=params, ret=ret, body=None, pub=False,
+                    tparams=tparams)
 
     def type(self):
         if self.accept("^"):
             return ("ptr", self.type())
-        if self.accept("["):
+        if self.at("["):
+            if self.peek().kind == "op" and self.peek().text == "]":
+                self.need_edition("slice types")
+                self.advance()
+                self.advance()
+                return ("slice", self.type())
+            self.advance()
             self.depth += 1
             n = self.expr()
             self.depth -= 1
@@ -168,7 +231,20 @@ class Parser:
             self.expect(")")
             ret = self.type() if self.accept("->") else ("name", ["void"])
             return ("fn", params, ret)
-        return ("name", self.dotted())
+        names = self.dotted()
+        if self.at("[") and self.tok.line == self.toks[self.i - 1].line:
+            self.need_edition("generic types")
+            self.advance()
+            self.depth += 1
+            args = []
+            while not self.at("]"):
+                args.append(self.type())
+                if not self.accept(","):
+                    break
+            self.depth -= 1
+            self.expect("]")
+            return ("gen", names, args)
+        return ("name", names)
 
     # ---- statements ----------------------------------------------------
     def block(self):
@@ -180,6 +256,14 @@ class Parser:
     def stmt(self):
         t = self.tok
         line = t.line
+        if (t.kind == "ident" and self.peek().kind == "op" and self.peek().text == ":"
+                and self.peek(2).kind == "kw" and self.peek(2).text in LOOP_KW):
+            self.need_edition("loop labels")
+            self.advance()
+            self.advance()
+            loop = self.stmt()
+            loop.label = t.text
+            return loop
         if self.at("var") or self.at("val"):
             self.advance()
             name, ty, init = self.ident(), None, None
@@ -193,6 +277,13 @@ class Parser:
                 self.err(f"'val {name}' needs an initializer", t)
             return Node("decl", line, name=name, tsyn=ty, init=init,
                         const=(t.text == "val"))
+        if self.accept("static"):
+            self.expect("var")
+            name = self.ident()
+            self.expect(":")
+            ty = self.type()
+            init = self.expr() if self.accept("=") else None
+            return Node("static", line, name=name, tsyn=ty, init=init)
         if self.accept("if"):
             cond = self.expr()
             self.expect("then")
@@ -210,29 +301,21 @@ class Parser:
             self.expect("do")
             body = self.block()
             self.expect("end")
-            return Node("while", line, cond=cond, body=body)
+            return Node("while", line, cond=cond, body=body, label=None)
         if self.accept("loop"):
             body = self.block()
             self.expect("end")
-            return Node("loop", line, body=body)
+            return Node("loop", line, body=body, label=None)
         if self.accept("for"):
-            var = self.ident()
-            self.expect("in")
-            lo = self.expr()
-            self.expect("..")
-            hi = self.expr()
-            self.expect("do")
-            body = self.block()
-            self.expect("end")
-            return Node("for", line, var=var, lo=lo, hi=hi, body=body)
+            return self.for_stmt(line)
         if self.accept("match"):
             subject = self.expr()
             self.expect("do")
             cases, els = [], None
             while self.accept("when"):
-                vals = [self.expr()]
+                vals = [self.when_value()]
                 while self.accept(","):
-                    vals.append(self.expr())
+                    vals.append(self.when_value())
                 self.expect("then")
                 cases.append((vals, self.block()))
             if self.accept("else"):
@@ -257,10 +340,13 @@ class Parser:
             if self.tok.line == line and not self.at_block_end():
                 val = self.expr()
             return Node("return", line, e=val)
-        if self.accept("break"):
-            return Node("break", line)
-        if self.accept("continue"):
-            return Node("continue", line)
+        if self.at("break") or self.at("continue"):
+            kw = self.advance().text
+            label = None
+            if self.tok.kind == "ident" and self.tok.line == line:
+                self.need_edition("loop labels")
+                label = self.advance().text
+            return Node(kw, line, label=label)
         e = self.expr()
         for op in ASSIGN_OPS:
             if self.at(op):
@@ -268,17 +354,57 @@ class Parser:
                 return Node("assign", line, op=op, lhs=e, rhs=self.expr())
         return Node("expr", line, e=e)
 
+    def when_value(self):
+        v = self.expr()
+        if self.at("..="):
+            self.need_edition("range patterns")
+            self.advance()
+            return ("range", v, self.expr())
+        return v
+
+    def for_stmt(self, line):
+        var = self.ident()
+        idx = None
+        if self.at(","):
+            self.need_edition("'for i, x in ...'")
+            self.advance()
+            idx, var = var, self.ident()
+        self.expect("in")
+        lo = self.expr()
+        if self.at("..") or self.at("..="):
+            if idx is not None:
+                self.err("'for i, x in' iterates over an array or slice, not a range")
+            incl = self.advance().text == "..="
+            if incl:
+                self.need_edition("inclusive ranges")
+            hi = self.expr()
+            self.expect("do")
+            body = self.block()
+            self.expect("end")
+            return Node("for", line, var=var, lo=lo, hi=hi, body=body, incl=incl, label=None)
+        self.need_edition("'for x in <array or slice>'")
+        self.expect("do")
+        body = self.block()
+        self.expect("end")
+        return Node("foreach", line, var=var, idx=idx, e=lo, body=body, label=None)
+
     # ---- expressions ---------------------------------------------------
     def _continues(self, tok):
         """An operator may continue the expression only on the same line,
         unless we are inside brackets."""
         return self.depth > 0 or tok.line == self.toks[self.i - 1].line
 
-    @staticmethod
-    def _is_path(node):
+    def _is_path(self, node):
+        if node.kind == "index" and getattr(node, "targs", None):
+            return self._is_path(node.e)
         while node.kind == "member":
             node = node.e
         return node.kind == "ident"
+
+    def type_or_expr(self):
+        if self.at("^") or self.at("proc") or (self.at("[") and self.peek().text == "]"):
+            return Node("typeexpr", self.tok.line, tsyn=self.type())
+        return self.expr()
 
     def expr(self, minbp=0):
         left = self.prefix()
@@ -298,13 +424,8 @@ class Parser:
                 self.expect(")")
                 left = Node("call", t.line, fn=left, args=args)
             elif t.text == "[":
-                self.advance()
-                self.depth += 1
-                idx = self.expr()
-                self.depth -= 1
-                self.expect("]")
-                left = Node("index", t.line, e=left, idx=idx)
-            elif t.text == "." and self.toks[self.i + 1].kind == "ident":
+                left = self.index_or_slice(left, t)
+            elif t.text == "." and self.peek().kind == "ident":
                 self.advance()
                 left = Node("member", t.line, e=left, name=self.ident())
             elif t.text == "^":
@@ -323,13 +444,28 @@ class Parser:
                 break
         return left
 
+    def index_or_slice(self, base, t):
+        self.advance()
+        self.depth += 1
+        lo = None
+        if not (self.at("..") or self.at("..=")):
+            lo = self.type_or_expr()
+        if self.at("..") or self.at("..="):
+            self.need_edition("slicing")
+            incl = self.advance().text == "..="
+            hi = None if self.at("]") else self.expr()
+            self.depth -= 1
+            self.expect("]")
+            return Node("slice", t.line, e=base, lo=lo, hi=hi, incl=incl)
+        targs = [lo]
+        while self.accept(","):
+            targs.append(self.type_or_expr())
+        self.depth -= 1
+        self.expect("]")
+        return Node("index", t.line, e=base, idx=lo, targs=targs)
+
     def struct_literal(self, path_node):
-        names = []
-        n = path_node
-        while n.kind == "member":
-            names.append(n.name)
-            n = n.e
-        names.append(n.name)
+        tsyn = node_to_type(path_node)
         line = self.advance().line            # '{'
         self.depth += 1
         fields = []
@@ -341,7 +477,7 @@ class Parser:
                 break
         self.depth -= 1
         self.expect("}")
-        return Node("slit", line, tsyn=("name", names[::-1]), fields=fields)
+        return Node("slit", line, tsyn=tsyn, fields=fields)
 
     def prefix(self):
         t = self.advance()
@@ -382,13 +518,13 @@ class Parser:
                 self.depth -= 1
                 self.expect(")")
                 return Node("cast", t.line, tsyn=ty, e=e)
-            if t.text == "sizeof":
+            if t.text in ("sizeof", "alignof"):
                 self.expect("(")
                 self.depth += 1
                 ty = self.type()
                 self.depth -= 1
                 self.expect(")")
-                return Node("sizeof", t.line, tsyn=ty)
+                return Node("sizeof", t.line, tsyn=ty, align=(t.text == "alignof"))
             if t.text == "if":
                 cond = self.expr()
                 self.expect("then")
@@ -401,11 +537,16 @@ class Parser:
                 els = self.expr()
                 self.expect("end")
                 return Node("ifx", t.line, arms=arms, els=els)
+            if t.text in ("^", "proc"):
+                self.i -= 1
+                return Node("typeexpr", t.line, tsyn=self.type())
             if t.text == "[":
                 self.i -= 1
                 ty = self.type()
                 if not self.at("{"):
-                    self.err("expected '{' after array type in array literal")
+                    return Node("typeexpr", t.line, tsyn=ty)
+                if ty[0] != "arr":
+                    self.err("array literals need a length like [3]i32 { ... }", t)
                 self.advance()
                 self.depth += 1
                 elems = []

@@ -3,7 +3,7 @@
 """Tiny syntax highlighter for NIX source (ANSI colours)."""
 import re
 
-from nixc.lexer import KEYWORDS
+from nixc.lexer import KEYWORDS, KEYWORDS_2612D
 from nixc.types import BUILTIN
 
 COLORS = {"kw": "35", "type": "36", "str": "32", "num": "33", "comment": "90", "op": "0"}
@@ -18,7 +18,7 @@ def classify(line):
         kind = m.lastgroup
         if kind == "word":
             w = m.group()
-            kind = "kw" if w in KEYWORDS else "type" if w in BUILTIN else None
+            kind = "kw" if w in KEYWORDS or w in KEYWORDS_2612D else "type" if w in BUILTIN else None
         if kind:
             for i in range(m.start(), m.end()):
                 cls[i] = kind

@@ -52,6 +52,15 @@ class FnT(Type):
         self.params, self.ret = params, ret
 
 
+class Slice(Type):
+    """[]T: a (pointer, length) pair, 16 bytes."""
+    kind = "slice"
+
+    def __init__(self, of):
+        self.of = of
+        self.size, self.align = 16, 8
+
+
 class Struct(Type):
     kind = "struct"
 
@@ -60,6 +69,8 @@ class Struct(Type):
         self.fields = []        # (name, type, offset)
         self.size, self.align = 0, 1
         self.laid, self.busy = False, False
+        self.union = False
+        self.gen = None             # (generic symbol, type arguments) for instances
 
 
 I8, I16, I32, I64 = (IntT("i8", 1, True), IntT("i16", 2, True),
@@ -100,7 +111,12 @@ def is_signed(t):
 
 
 def is_aggregate(t):
-    return t.kind in ("arr", "struct")
+    return t.kind in ("arr", "struct", "slice")
+
+
+def is_struct_like(t):
+    """Types passed by hidden pointer and returned through one: structs and slices."""
+    return t.kind in ("struct", "slice")
 
 
 def decay(t):
@@ -111,7 +127,7 @@ def size_of(t):
     k = t.kind
     if k == "arr":
         return t.n * size_of(t.of)
-    if k == "struct":
+    if k in ("struct", "slice"):
         return t.size
     if k == "enum":
         return t.base.size
@@ -121,7 +137,7 @@ def size_of(t):
 def align_of(t):
     if t.kind == "arr":
         return align_of(t.of)
-    if t.kind == "struct":
+    if t.kind in ("struct", "slice"):
         return t.align
     return max(1, size_of(t))
 
@@ -139,6 +155,8 @@ def same(a, b):
         return same(a.to, b.to)
     if a.kind == "arr":
         return a.n == b.n and same(a.of, b.of)
+    if a.kind == "slice":
+        return same(a.of, b.of)
     if a.kind == "fn":
         return (len(a.params) == len(b.params) and same(a.ret, b.ret)
                 and all(same(x, y) for x, y in zip(a.params, b.params)))
@@ -168,6 +186,8 @@ def type_str(t):
         return "^" + type_str(t.to)
     if k == "arr":
         return f"[{t.n}]{type_str(t.of)}"
+    if k == "slice":
+        return f"[]{type_str(t.of)}"
     if k == "fn":
         ps = ", ".join(type_str(p) for p in t.params)
         return f"proc({ps})" + ("" if t.ret is VOID else f" -> {type_str(t.ret)}")

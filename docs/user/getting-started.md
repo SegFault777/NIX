@@ -48,8 +48,21 @@ wsl ./hello.elf                       # run the Linux program through WSL
 | `--listing` | Print `address  machine-code  assembly` for every instruction |
 | `--run` | Run the program after building |
 | `-I DIR` | Extra directory searched for modules |
-| `--edition E` | Language edition to compile (only `2612c`) |
+| `--edition E` | Language edition to compile (`2612c` or `2612d`, default `2612d`) |
 | `--version` | Print the NIX version |
+
+## Projects with `nix`
+
+For anything bigger than one file use the project tool:
+
+```sh
+python3 bin/nix new hello && cd hello
+python3 ../bin/nix run          # build and run src/main.nix
+python3 ../bin/nix test         # run tests/*.nix
+python3 ../bin/nix fmt          # canonical formatting
+```
+
+See [the `nix` tool](nix-tool.md) for the manifest, dependencies and registry.
 
 ## Looking at what the compiler does
 
@@ -67,4 +80,6 @@ Errors are reported as `file:line: error: message`, for example
 `prog.nix:3: error: cannot use ^u8 where i32 is expected`.
 
 Next: the [language tour](language-tour.md), the
-[language specification](language-specification.md) and the [editor](editor.md).
+[language specification](language-specification.md) (2612c) with the
+[2612d addendum](language-specification-2612d.md), the [`nix` tool](nix-tool.md)
+and the [editor](editor.md).

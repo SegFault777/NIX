@@ -28,13 +28,17 @@ bin\nixedit.cmd file.nix             # cmd.exe
 | **Ctrl-S** | Save (asks for a name for new files) |
 | **Ctrl-B** or **F5** | Build the file |
 | **Ctrl-R** or **F6** | Build and run |
+| **Ctrl-F** | Format the file (same as `nix fmt`); the cursor stays on its line |
 | **Ctrl-E** | Open the command line |
 | Ctrl-Z | Undo |
 | Ctrl-O | Show / hide the output pane |
 | F1 | Help in the output pane |
 | Ctrl-Q | Quit (press twice if there are unsaved changes) |
 
-Building saves the file first. If the compiler reports an error in the file
+Building saves the file first. If the file belongs to a project (a `nix.toml`
+is found in a parent directory), F5 / F6 build **the whole project** with the
+same rules as `nix build` / `nix run`, with its dependencies and edition.
+Otherwise only the single file is compiled. If the compiler reports an error in the file
 being edited, the line is highlighted and the cursor jumps to it.
 
 ## Command line (Ctrl-E)
@@ -42,6 +46,7 @@ being edited, the line is highlighted and the cursor jumps to it.
 | Command | Meaning |
 |---------|---------|
 | `build`, `run` | Same as F5 / F6 |
+| `fmt` | Format the file (same as Ctrl-F) |
 | `asm` | Show the generated assembly in the output pane |
 | `save [file]` | Save (optionally under a new name) |
 | `open file`, `new` | Open another file / start an empty buffer |
@@ -57,3 +62,9 @@ example `!ls -l`, `!Get-ChildItem`, `!objdump -d hello`.
 NIX programs are Linux executables. The editor builds `file.elf` and runs it
 through **WSL** (`wsl`). Without WSL the build still works and the editor says
 that the program cannot be run here.
+
+## Formatting
+
+Ctrl-F (or `fmt` on the command line) reformats the buffer with the `nix fmt`
+formatter. If the text does not parse, nothing changes and the message line
+shows `cannot format: ...`. The change is one undo step (Ctrl-Z).

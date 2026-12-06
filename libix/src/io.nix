@@ -2,8 +2,8 @@
 -- Copyright (C) 2026 The NIX Authors
 -- ix.io: unbuffered console and file-descriptor I/O.
 module ix.io
-use ix.sys
 use ix.str
+use ix.sys
 
 pub proc write(fd: i32, buf: ^void, n: usize) -> i64 is
     return sys.write(fd, buf, n)
@@ -115,4 +115,14 @@ pub proc read_line(buf: ^u8, cap: usize) -> i64 is
     end
     buf[n] = 0
     return cast(i64, n)
+end
+
+-- Write the bytes of a slice to stdout.
+pub proc print_bytes(s: []u8) is
+    sys.write(1, s.ptr, s.len)
+end
+
+pub proc println_bytes(s: []u8) is
+    print_bytes(s)
+    putc('\n')
 end

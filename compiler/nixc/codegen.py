@@ -112,6 +112,7 @@ class CodeGen:
         self.reached = set()
         self.nlabel = 0
         self.busy = set()
+        self.oob_used = False
 
     # ---- emission helpers ---------------------------------------------
     def emit(self, op, *args):
@@ -200,6 +201,17 @@ class CodeGen:
         self.emit("syscall")
         while self.queue:
             self.gen_proc(self.queue.pop(0))
+        if self.oob_used:
+            msg = b"panic: index or slice bound out of range\n"
+            self.label("__nix_oob")
+            self.emit("lea", RSI, Mem(None, 0, 8, self.string(msg)))
+            self.emit("mov", RDX, len(msg))
+            self.emit("mov", RDI, 2)
+            self.emit("mov", RAX, 1)
+            self.emit("syscall")
+            self.emit("mov", RDI, 134)
+            self.emit("mov", RAX, 231)
+            self.emit("syscall")
         self.items = peephole(self.items)
         return self
 
@@ -328,11 +340,13 @@ class CodeGen:
         elif k == "return":
             self.ret(s)
         elif k == "break":
-            self.run_cleanups(self.loops[-1][2])
-            self.emit("jmp", self.loops[-1][1])
+            lp = self.find_loop(s.label)
+            self.run_cleanups(lp[2])
+            self.emit("jmp", lp[1])
         elif k == "continue":
-            self.run_cleanups(self.loops[-1][2])
-            self.emit("jmp", self.loops[-1][0])
+            lp = self.find_loop(s.label)
+            self.run_cleanups(lp[2])
+            self.emit("jmp", lp[0])
         elif k == "if":
             end = self.new_label("endif")
             for cond, body in s.arms:
@@ -349,7 +363,7 @@ class CodeGen:
             top, cond, done = self.new_label("wbody"), self.new_label("wcond"), self.new_label("wend")
             self.emit("jmp", cond)
             self.label(top)
-            self.loops.append((cond, done, len(self.cleanups)))
+            self.loops.append((cond, done, len(self.cleanups), s.label))
             self.block(s.body)
             self.loops.pop()
             self.label(cond)
@@ -358,13 +372,15 @@ class CodeGen:
         elif k == "loop":
             top, done = self.new_label("loop"), self.new_label("lend")
             self.label(top)
-            self.loops.append((top, done, len(self.cleanups)))
+            self.loops.append((top, done, len(self.cleanups), s.label))
             self.block(s.body)
             self.loops.pop()
             self.emit("jmp", top)
             self.label(done)
         elif k == "for":
             self.for_loop(s)
+        elif k == "foreach":
+            self.foreach(s)
         elif k == "match":
             self.match(s)
         elif k == "region":
@@ -373,6 +389,11 @@ class CodeGen:
             self.cleanups.append(("defer", s))
         assert not self.busy, f"register leak after {k} at line {s.line}: {self.busy}"
 
+    def find_loop(self, label):
+        if label is None:
+            return self.loops[-1]
+        return next(lp for lp in reversed(self.loops) if lp[3] == label)
+
     def decl(self, s):
         sym, ty = s.sym, s.rty
         if T.is_aggregate(ty):
@@ -380,7 +401,7 @@ class CodeGen:
             if s.init is None:
                 self.zero_mem(dest, T.size_of(ty))
             else:
-                self.agg_into(s.init, dest)
+                self.agg_into(s.init, dest, ty)
             return
         if s.init is None:
             self.assign_scalar_sym(sym, 0, T.LIT)
@@ -435,6 +456,13 @@ class CodeGen:
 
     def assign(self, s):
         lhs, lt = s.lhs, s.lhs.ty
+        if T.is_aggregate(lt) and getattr(s, "convtmp", None) is not None:
+            tmp = self.home(s.convtmp, 0)
+            self.agg_into(s.rhs, tmp, lt)
+            dest = self.addr(lhs)
+            self.copy_mem(dest, tmp, T.size_of(lt))
+            self.release(dest)
+            return
         if T.is_aggregate(lt):
             src = self.agg_src(s.rhs)
             dest = self.addr(lhs)
@@ -495,7 +523,7 @@ class CodeGen:
     def ret(self, s):
         rt = self.cur.rtype
         if s.e is not None:
-            if rt.kind == "struct":
+            if T.is_struct_like(rt):
                 sret = self.cur.node.sret_sym
                 r = self.sreg(sret)
                 if r is not None:
@@ -504,7 +532,7 @@ class CodeGen:
                     t = self.alloc()
                     self.emit("load", t, Mem(RBP, sret.disp, 8), False)
                     dest = Mem(t, 0, 8)
-                self.agg_into(s.e, dest)
+                self.agg_into(s.e, dest, rt)
                 self.emit_move_from_sym(RAX, sret)
                 self.release(dest)
             else:
@@ -529,7 +557,7 @@ class CodeGen:
             self.assign_expr_to_sym(endsym, s.hi)
         self.emit("jmp", cond)
         self.label(top)
-        self.loops.append((cont, done, len(self.cleanups)))
+        self.loops.append((cont, done, len(self.cleanups), s.label))
         self.block(s.body)
         self.loops.pop()
         self.label(cont)
@@ -546,7 +574,56 @@ class CodeGen:
         else:
             er = self.sreg(endsym)
             self.emit("cmp", left, er if er else Mem(RBP, endsym.disp, 8))
-        self.emit("jl", top)
+        self.emit("jle" if s.incl else "jl", top)
+        self.label(done)
+
+    def foreach(self, s):
+        top, cont, cond, done = (self.new_label("eachbody"), self.new_label("eachnext"),
+                                 self.new_label("eachcond"), self.new_label("eachend"))
+        seq, isym, v = s.seq, s.i, s.vsym
+        self.make_slice(s.e, self.home(seq, 0), s.esize)
+        self.assign_scalar_sym(isym, 0, T.LIT)
+        self.emit("jmp", cond)
+        self.label(top)
+        # fetch element i into the loop variable
+        ri = self.sreg(isym)
+        if ri is None:
+            ri = self.alloc()
+            self.emit("load", ri, Mem(RBP, isym.disp, 8), False)
+        base = self.alloc()
+        self.emit("load", base, Mem(RBP, seq.disp, 8), False)
+        esz = s.esize
+        if esz in (1, 2, 4, 8):
+            elem = Mem(base, 0, 8, None, ri, esz)
+            idx_owned = None
+        else:
+            idx_owned = self.alloc()
+            self.emit("imul3", idx_owned, ri, esz)
+            elem = Mem(base, 0, 8, None, idx_owned, 1)
+        if T.is_aggregate(v.ty):
+            self.copy_mem(self.home(v, 0), elem, esz)
+        else:
+            r = self.alloc()
+            self.emit("load", r, elem.copy(size=esz), T.is_signed(v.ty))
+            self.assign_scalar_sym(v, r, v.ty)
+            self.release(r)
+        if s.isym is not None:
+            self.assign_scalar_sym(s.isym, self.sreg(isym) or ri, T.I64)
+        self.release(elem)
+        if ri is not self.sreg(isym):
+            self.release(ri)
+        self.loops.append((cont, done, len(self.cleanups), s.label))
+        self.block(s.body)
+        self.loops.pop()
+        self.label(cont)
+        ir = self.sreg(isym)
+        self.emit("add", ir if ir else Mem(RBP, isym.disp, 8), 1)
+        self.label(cond)
+        if ir is None:
+            self.emit("load", RAX, Mem(RBP, isym.disp, 8), False)
+            ir = RAX
+        self.emit("cmp", ir, Mem(RBP, seq.disp + 8, 8))
+        self.emit("jb", top)
         self.label(done)
 
     def match(self, s):
@@ -557,13 +634,26 @@ class CodeGen:
             lab = self.new_label("when")
             labels.append(lab)
             for v in vals:
-                cv = wrap(v.cv, s.subject.ty) if T.is_intlike(s.subject.ty) else v.cv
-                if fits32(cv):
-                    self.emit("cmp", r, cv)
+                subj = s.subject.ty
+                signed = T.is_signed(subj)
+
+                def cmp_with(node):
+                    cv = wrap(node.cv, subj) if T.is_intlike(subj) else node.cv
+                    if fits32(cv):
+                        self.emit("cmp", r, cv)
+                    else:
+                        self.emit("mov", RAX, cv)
+                        self.emit("cmp", r, RAX)
+                if isinstance(v, tuple):
+                    skip = self.new_label("wskip")
+                    cmp_with(v[1])
+                    self.emit("jl" if signed else "jb", skip)
+                    cmp_with(v[2])
+                    self.emit("jle" if signed else "jbe", lab)
+                    self.label(skip)
                 else:
-                    self.emit("mov", RAX, cv)
-                    self.emit("cmp", r, RAX)
-                self.emit("je", lab)
+                    cmp_with(v)
+                    self.emit("je", lab)
         self.release(r)
         els = self.new_label("melse")
         self.emit("jmp", els)
@@ -595,14 +685,17 @@ class CodeGen:
             return self.addr(e)
         return Mem(self.reg(e), 0, 8)
 
-    def agg_into(self, e, dest):
-        """Build / copy the aggregate value of e into memory dest."""
+    def agg_into(self, e, dest, to=None):
+        """Build / copy the aggregate value of e into memory dest.  `to` is the
+        destination type: arrays and string literals convert to slices."""
         k = e.kind
+        if to is not None and to.kind == "slice" and e.ty.kind != "slice":
+            return self.make_slice(e, dest, T.size_of(to.of))
         if k == "slit":
             self.build_slit(e, dest)
         elif k == "alit":
             self.build_alit(e, dest)
-        elif k == "call" and e.ty.kind == "struct":
+        elif k == "call" and T.is_struct_like(e.ty):
             r = self.call(e, sret_dest=dest)
             self.release(r)
         else:
@@ -612,7 +705,7 @@ class CodeGen:
 
     def store_expr(self, m, ty, e):
         if T.is_aggregate(ty):
-            self.agg_into(e, m)
+            self.agg_into(e, m, ty)
         else:
             v = self.conv_val(e, ty)
             self.store(m, ty, v)
@@ -702,6 +795,8 @@ class CodeGen:
             n = max(1, self.addr_need(e))
         elif k == "addr":
             n = max(1, self.addr_need(e.e))
+        elif k == "slice":
+            n = 5
         elif k == "ifx":
             parts = [self.need(c) for c, _ in e.arms] + [self.need(v) for _, v in e.arms] + [self.need(e.els)]
             n = 1 + max(parts)
@@ -719,6 +814,8 @@ class CodeGen:
         if k == "member":
             return self.addr_need(e.e) if e.e.kind in ("ident", "member", "index", "deref") else self.need(e.e)
         if k == "index":
+            if getattr(e, "slice", False):
+                return max(2, self.addr_need(e.e)) + (0 if e.idx.cv is not None else self.need(e.idx))
             base = (self.addr_need(e.e) if e.e.ty.kind == "arr" and e.e.kind in ("ident", "member", "index", "deref")
                     else self.need(e.e))
             if e.idx.cv is not None:
@@ -857,6 +954,8 @@ class CodeGen:
         if k == "member":
             m = self.addr(e.e)
             return m.copy(disp=m.disp + e.off)
+        if k == "index" and getattr(e, "slice", False):
+            return self.slice_index(e)
         if k == "index":
             if e.e.ty.kind == "arr":
                 m = self.addr(e.e)
@@ -916,6 +1015,11 @@ class CodeGen:
             return r
         if k == "ifx":
             return self.if_expr(e)
+        if k == "slice":
+            self.slice_expr(e)
+            r = self.alloc()
+            self.emit("lea", r, Mem(RBP, e.tmp.disp, 8))
+            return r
         if k in ("slit", "alit"):
             self.agg_into(e, self.home(e.tmp, 0))
             r = self.alloc()
@@ -1001,6 +1105,93 @@ class CodeGen:
         self.emit_bin(e, ra, ob)
         self.release(ob)
         return self.fin(ra)
+
+    # ---- slices --------------------------------------------------------
+    def oob(self):
+        self.oob_used = True
+        return "__nix_oob"
+
+    def make_slice(self, e, dest, esize):
+        """Build the slice value of an array, slice or string literal into dest."""
+        t = e.ty
+        if t.kind == "slice":
+            src = self.agg_src(e)
+            self.copy_mem(dest, src, 16)
+            self.release(src)
+        elif e.kind == "str":
+            self.emit("lea", RAX, Mem(None, 0, 8, self.string(e.data)))
+            self.emit("mov", dest.copy(size=8), RAX)
+            self.emit("mov", dest.copy(disp=dest.disp + 8, size=8), len(e.data))
+        else:
+            src = self.agg_src(e)
+            self.emit("lea", RAX, src.copy(size=8))
+            self.emit("mov", dest.copy(size=8), RAX)
+            self.emit("mov", dest.copy(disp=dest.disp + 8, size=8), t.n)
+            self.release(src)
+
+    def slice_index(self, e):
+        """Bounds-checked element address of a slice."""
+        m = self.addr(e.e)
+        size = e.esize
+        lenm = m.copy(disp=m.disp + 8, size=8)
+        if e.idx.cv is not None and fits32(e.idx.cv * size) and e.idx.cv >= 0:
+            self.emit("cmp", lenm, e.idx.cv)
+            self.emit("jbe", self.oob())
+            ptr = self.load_mem(m, T.U64)
+            return Mem(ptr, e.idx.cv * size, 8)
+        oi = self.rv(e.idx)
+        self.emit("cmp", oi, lenm)
+        self.emit("jae", self.oob())
+        ptr = self.load_mem(m, T.U64)
+        if size in (1, 2, 4, 8):
+            return Mem(ptr, 0, 8, None, oi, size)
+        t = oi if self.is_pool(oi) else self.alloc()
+        self.emit("imul3", t, oi, size)
+        return Mem(ptr, 0, 8, None, t, 1)
+
+    def slice_expr(self, e):
+        """x[lo..hi] / x[lo..=hi] / x[..] into the node's temporary."""
+        base = e.e
+        m = self.agg_src(base)
+        arr = base.ty.kind == "arr"
+        rlo = self.reg(e.lo) if e.lo is not None else None
+        if e.hi is not None:
+            rhi = self.reg(e.hi)
+            if e.incl:
+                self.emit("add", rhi, 1)
+        elif arr:
+            rhi = self.alloc()
+            self.load_imm(rhi, base.ty.n)
+        else:
+            rhi = self.alloc()
+            self.emit("load", rhi, m.copy(disp=m.disp + 8, size=8), False)
+        if e.hi is not None:                       # hi <= len
+            if arr:
+                self.emit("cmp", rhi, base.ty.n) if fits32(base.ty.n) else None
+            else:
+                self.emit("cmp", rhi, m.copy(disp=m.disp + 8, size=8))
+            self.emit("ja", self.oob())
+        if rlo is not None:                        # lo <= hi
+            self.emit("cmp", rlo, rhi)
+            self.emit("ja", self.oob())
+        if arr:
+            self.emit("lea", RAX, m.copy(size=8))
+        else:
+            self.emit("load", RAX, m.copy(size=8), False)
+        if rlo is not None:
+            if e.esize == 1:
+                self.emit("add", RAX, rlo)
+            else:
+                self.emit("imul3", RCX, rlo, e.esize)
+                self.emit("add", RAX, RCX)
+            self.emit("sub", rhi, rlo)
+        dest = self.home(e.tmp, 0)
+        self.emit("mov", dest.copy(size=8), RAX)
+        self.emit("mov", dest.copy(disp=dest.disp + 8, size=8), rhi)
+        for r in (rlo, rhi):
+            if r is not None:
+                self.release(r)
+        self.release(m)
 
     # ---- arithmetic ----------------------------------------------------
     def emit_bin(self, e, ra, ob):
@@ -1172,7 +1363,7 @@ class CodeGen:
             ft = e.ftype
             ptys = list(ft.params)
             regs = ARGREGS
-            sret = ft.ret.kind == "struct"
+            sret = T.is_struct_like(ft.ret)
         indirect = not builtin and e.direct is None
         live = [r for r in POOL if r in self.busy]
         for r in live:
@@ -1213,9 +1404,9 @@ class CodeGen:
         for i, (a, pt) in enumerate(zip(e.args, ptys)):
             ai = idx + i
             kind = kinds[i]
-            if pt.kind == "struct":
+            if T.is_struct_like(pt):
                 tmp = self.home(a.argtmp, 0)
-                self.agg_into(a, tmp)
+                self.agg_into(a, tmp, pt)
                 late.append((ai, "lea", tmp, None))
                 continue
             if ai >= len(regs):                       # stack argument
@@ -1284,7 +1475,7 @@ class CodeGen:
     def classify(self, a, pt):
         """imm / reg / lea can be placed into the argument register at the very
         end; everything else is evaluated (in order) when its turn comes."""
-        if pt.kind == "struct":
+        if T.is_struct_like(pt):
             return "complex"
         if a.cv is not None and T.is_scalar(a.ty) and T.is_scalar(pt) and a.ty.kind != "nil":
             return "imm"

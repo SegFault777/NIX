@@ -6,9 +6,12 @@ constant folding, visibility, and register/frame planning.
 Every expression node gets `.ty` (type) and `.cv` (compile-time value or
 None); every variable reference gets `.sym`; every procedure gets its frame
 plan (`frame`, `saved`, promoted-register assignments)."""
+import copy
+
 from . import types as T
 from .ast import Node
 from .errors import NixError
+from .parser import node_to_type
 
 COMPARE = {"==", "!=", "<", "<=", ">", ">="}
 ESCAPES = {"n": 10, "t": 9, "r": 13, "0": 0, "\\": 92, '"': 34, "'": 39}
@@ -84,6 +87,10 @@ class Sema:
         self.mod = None
         self.scopes = []
         self.syms = []
+        self.tmap = {}              # type parameters of the generic being instantiated
+        self.insts = {}             # (generic symbol id, argument types) -> instance symbol
+        self.pending = []           # generic procedure instances waiting for a body check
+        self.nstatic = 0
 
     # ---- diagnostics ---------------------------------------------------
     def err(self, msg, line=0):
@@ -105,9 +112,11 @@ class Sema:
                 self.resolve_symbol(s)
         for m in mods:
             self.mod = m
-            for s in m.symbols.values():
+            for s in list(m.symbols.values()):
                 if s.kind == "proc":
                     self.check_proc(s)
+        while self.pending:
+            self.check_proc(self.pending.pop(0))
         self.check_entry()
 
     def declare(self, m):
@@ -120,7 +129,11 @@ class Sema:
                 self.err(f"'{it.name}' is already defined", it.line)
             kind = {"struct": "type", "enum": "type", "alias": "type", "const": "const",
                     "gvar": "global", "proc": "proc"}[k]
-            sym = Symbol(kind, it.name, m, node=it, pub=getattr(it, "pub", False))
+            tparams = getattr(it, "tparams", [])
+            if tparams:
+                kind = "gproc" if k == "proc" else "gtype"
+            sym = Symbol(kind, it.name, m, node=it, pub=getattr(it, "pub", False),
+                         tparams=tparams)
             if kind == "type":
                 full = it.name if m is self.prog.entry else f"{m.name}.{it.name}"
                 sym.tkind, sym.state, sym.ty = k, 0, None
@@ -128,6 +141,8 @@ class Sema:
                     sym.ty = T.Struct(full, sym)
                 elif k == "enum":
                     sym.ty = T.EnumT(full, sym)
+            if kind == "gtype":
+                sym.tkind = k
             m.symbols[it.name] = sym
 
     # ---- types ---------------------------------------------------------
@@ -156,6 +171,15 @@ class Sema:
         are not laid out yet, which allows recursive types such as ^Node."""
         if ty[0] == "ptr":
             return T.Ptr(self.resolve_type(mod, ty[1], line, True))
+        if ty[0] == "slice":
+            return T.Slice(self.resolve_type(mod, ty[1], line, True))
+        if ty[0] == "gen":
+            sym, rest = self.find(mod, ty[1], line)
+            if sym is None or sym.kind != "gtype" or rest:
+                self.mod = mod
+                self.err(f"'{'.'.join(ty[1])}' is not a generic type", line)
+            args = [self.resolve_type(mod, a, line, lazy) for a in ty[2]]
+            return self.instantiate_type(sym, args, line)
         if ty[0] == "arr":
             n = self.const_eval(mod, ty[1])
             if n < 0:
@@ -166,12 +190,17 @@ class Sema:
             return T.FnT([self.resolve_type(mod, p, line, True) for p in ty[1]],
                          self.resolve_type(mod, ty[2], line, True))
         names = ty[1]
+        if len(names) == 1 and names[0] in self.tmap:
+            return self.tmap[names[0]]
         if len(names) == 1 and names[0] in T.BUILTIN:
             return T.BUILTIN[names[0]]
         if len(names) == 1 and names[0] in RESERVED_TYPES:
             self.mod = mod
             self.err(f"'{names[0]}' is reserved: floating point is not part of the language yet", line)
         sym, rest = self.find(mod, names, line)
+        if sym is not None and sym.kind == "gtype" and not rest:
+            self.mod = mod
+            self.err(f"generic type '{sym.name}' needs type arguments: {sym.name}[{', '.join(sym.tparams)}]", line)
         if sym is None or sym.kind != "type" or rest:
             self.mod = mod
             self.err(f"unknown type '{'.'.join(names)}'", line)
@@ -182,7 +211,7 @@ class Sema:
     def ensure_laid(self, t):
         if t.kind == "struct":
             self.define_type(t.sym)
-        elif t.kind == "arr":
+        elif t.kind in ("arr", "slice"):
             self.ensure_laid(t.of)
 
     def define_type(self, sym):
@@ -194,7 +223,9 @@ class Sema:
             self.err(f"type '{sym.name}' is defined in terms of itself", sym.node.line)
         sym.state = 1
         saved = self.mod
+        saved_map = self.tmap
         self.mod = sym.mod
+        self.tmap = getattr(sym, "tmap", {})
         n = sym.node
         if sym.tkind == "struct":
             self.layout_struct(sym)
@@ -204,9 +235,11 @@ class Sema:
             sym.ty = self.resolve_type(sym.mod, n.tsyn, n.line)
         sym.state = 2
         self.mod = saved
+        self.tmap = saved_map
 
     def layout_struct(self, sym):
         st, n = sym.ty, sym.node
+        st.union = getattr(n, "union", False)
         off, al, names = 0, 1, set()
         for fname, fsyn in n.fields:
             if fname in names:
@@ -217,9 +250,13 @@ class Sema:
                 self.err("field cannot be void", n.line)
             self.ensure_laid(t)
             a = T.align_of(t)
-            off = T.align_up(off, a)
-            st.fields.append((fname, t, off))
-            off += T.size_of(t)
+            if st.union:
+                st.fields.append((fname, t, 0))
+                off = max(off, T.size_of(t))
+            else:
+                off = T.align_up(off, a)
+                st.fields.append((fname, t, off))
+                off += T.size_of(t)
             al = max(al, a)
         st.size, st.align, st.laid = T.align_up(off, al), al, True
 
@@ -323,19 +360,121 @@ class Sema:
             if n.init is not None:
                 self.global_init(s, n)
         elif s.kind == "proc":
-            s.ptypes = []
-            for pn, pt in n.params:
-                t = self.resolve_type(self.mod, pt, n.line)
-                if t is T.VOID or t.kind == "arr":
-                    self.err(f"parameter '{pn}' cannot be {'void' if t is T.VOID else 'an array; pass a pointer'}", n.line)
-                self.ensure_laid(t)
-                s.ptypes.append(t)
-            s.rtype = self.resolve_type(self.mod, n.ret, n.line)
-            if s.rtype.kind == "arr":
-                self.err("procedures cannot return arrays; use a pointer", n.line)
-            self.ensure_laid(s.rtype)
-            s.sret = s.rtype.kind == "struct"
-            s.fnty = T.FnT(list(s.ptypes), s.rtype)
+            self.resolve_signature(s)
+
+    def resolve_signature(self, s):
+        n = s.node
+        s.ptypes = []
+        for pn, pt in n.params:
+            t = self.resolve_type(self.mod, pt, n.line)
+            if t is T.VOID or t.kind == "arr":
+                self.err(f"parameter '{pn}' cannot be {'void' if t is T.VOID else 'an array; pass a pointer or a slice'}", n.line)
+            self.ensure_laid(t)
+            s.ptypes.append(t)
+        s.rtype = self.resolve_type(self.mod, n.ret, n.line)
+        if s.rtype.kind == "arr":
+            self.err("procedures cannot return arrays; use a pointer or a slice", n.line)
+        self.ensure_laid(s.rtype)
+        s.sret = T.is_struct_like(s.rtype)
+        s.fnty = T.FnT(list(s.ptypes), s.rtype)
+
+    # ---- generics ------------------------------------------------------
+    def instantiate_type(self, gsym, args, line):
+        if len(args) != len(gsym.tparams):
+            self.err(f"'{gsym.name}' takes {len(gsym.tparams)} type argument(s), got {len(args)}", line)
+        key = (id(gsym), tuple(T.type_str(a) for a in args))
+        inst = self.insts.get(key)
+        if inst is None:
+            disp = f"{gsym.name}[{', '.join(T.type_str(a) for a in args)}]"
+            full = disp if gsym.mod is self.prog.entry else f"{gsym.mod.name}.{disp}"
+            node = copy.deepcopy(gsym.node)
+            node.tparams = []
+            inst = Symbol("type", disp, gsym.mod, node=node, pub=True, tkind="struct", state=0,
+                          tmap=dict(zip(gsym.tparams, args)), tparams=[])
+            inst.ty = T.Struct(full, inst)
+            inst.ty.gen = (gsym, args)
+            self.insts[key] = inst
+        return inst.ty
+
+    def instantiate_proc(self, gsym, args, line):
+        key = (id(gsym), tuple(T.type_str(a) for a in args))
+        inst = self.insts.get(key)
+        if inst is None:
+            self.nstatic += 1
+            node = copy.deepcopy(gsym.node)
+            node.tparams = []
+            inst = Symbol("proc", f"{gsym.name}__{self.nstatic}", gsym.mod, node=node, pub=True,
+                          tparams=[], tmap=dict(zip(gsym.tparams, args)),
+                          disp=f"{gsym.name}[{', '.join(T.type_str(a) for a in args)}]")
+            self.insts[key] = inst
+            saved = (self.mod, self.tmap)
+            self.mod, self.tmap = gsym.mod, inst.tmap
+            self.resolve_signature(inst)
+            self.mod, self.tmap = saved
+            self.pending.append(inst)
+        return inst
+
+    def path_symbol(self, node):
+        """The top-level symbol a plain name / module path designates, or None."""
+        names = dotted_of(node)
+        if not names or self.lookup_local(names[0]):
+            return None
+        sym, rest = self.find(self.mod, names, node.line)
+        return sym if sym is not None and not rest else None
+
+    def unify(self, pat, aty, tparams, binds, weak):
+        k = pat[0]
+        if k == "name" and len(pat[1]) == 1 and pat[1][0] in tparams:
+            n = pat[1][0]
+            if aty.kind == "lit":
+                weak.setdefault(n, T.I64)
+            elif aty.kind != "nil" and n not in binds:
+                binds[n] = T.decay(aty)
+        elif k == "ptr" and aty.kind in ("ptr", "arr"):
+            self.unify(pat[1], aty.to if aty.kind == "ptr" else aty.of, tparams, binds, weak)
+        elif k == "slice" and aty.kind in ("slice", "arr"):
+            self.unify(pat[1], aty.of, tparams, binds, weak)
+        elif k == "arr" and aty.kind == "arr":
+            self.unify(pat[2], aty.of, tparams, binds, weak)
+        elif k == "fn" and aty.kind == "fn" and len(pat[1]) == len(aty.params):
+            for p, a in zip(pat[1], aty.params):
+                self.unify(p, a, tparams, binds, weak)
+            self.unify(pat[2], aty.ret, tparams, binds, weak)
+        elif k == "gen" and aty.kind == "struct" and aty.gen is not None \
+                and len(aty.gen[1]) == len(pat[2]):
+            for p, a in zip(pat[2], aty.gen[1]):
+                self.unify(p, a, tparams, binds, weak)
+
+    def generic_call_target(self, e):
+        """Resolve a call to a generic procedure -> (instance symbol) or None."""
+        fn = e.fn
+        explicit = []
+        base = fn
+        if fn.kind == "index" and getattr(fn, "targs", None):
+            base, explicit = fn.e, fn.targs
+        g = self.path_symbol(base)
+        if g is None or g.kind != "gproc":
+            if explicit and g is not None and g.kind == "proc":
+                self.err(f"'{g.name}' is not generic", e.line)
+            return None
+        tp = g.tparams
+        binds = {}
+        for i, a in enumerate(explicit):
+            if i >= len(tp):
+                self.err(f"'{g.name}' takes {len(tp)} type argument(s)", e.line)
+            binds[tp[i]] = self.resolve_type(self.mod, node_to_type(a), e.line)
+        weak = {}
+        if len(e.args) != len(g.node.params):
+            self.err(f"'{g.name}' takes {len(g.node.params)} argument(s), got {len(e.args)}", e.line)
+        for a, (_, psyn) in zip(e.args, g.node.params):
+            self.unify(psyn, self.ex(a), tp, binds, weak)
+        for n in tp:
+            if n not in binds:
+                if n in weak:
+                    binds[n] = weak[n]
+                else:
+                    self.err(f"cannot infer type parameter '{n}' of '{g.name}'; write {g.name}[...]({', '.join('...' for _ in e.args)})", e.line)
+        return self.instantiate_proc(g, [binds[n] for n in tp], e.line)
 
     def global_init(self, s, n):
         t = s.ty
@@ -382,9 +521,11 @@ class Sema:
 
     def check_proc(self, sym):
         self.mod = sym.mod
+        self.tmap = getattr(sym, "tmap", {})
         self.proc = sym
         self.scopes = [{}]
         self.syms = []
+        self.loops = []
         self.loop_depth = 0
         self.loop_w = 1
         self.in_defer = 0
@@ -400,7 +541,7 @@ class Sema:
             if pn in self.scopes[0]:
                 self.err(f"duplicate parameter '{pn}'", node.line)
             p = self.new_sym("param", pn, pt, argidx=idx)
-            p.indirect = pt.kind == "struct"      # passed as pointer to a private copy
+            p.indirect = T.is_struct_like(pt)     # passed as pointer to a private copy
             self.scopes[0][pn] = p
             node.psyms.append(p)
             idx += 1
@@ -408,6 +549,7 @@ class Sema:
             p.stack_arg = p.argidx - 6 if p.argidx >= 6 else None
         self.block(node.body, new_scope=True)
         self.finalize(node)
+        self.tmap = {}
 
     def finalize(self, node):
         """Decide which scalars live in callee-saved registers and lay out the frame."""
@@ -464,13 +606,15 @@ class Sema:
     def use(self, sym, n=1):
         sym.weight += n * self.loop_w
 
-    def in_loop(self, body_fn):
+    def in_loop(self, body_fn, label=None):
+        self.loops.append(label)
         self.loop_depth += 1
         old = self.loop_w
         self.loop_w = min(old * 8, 8 ** 4)
         body_fn()
         self.loop_w = old
         self.loop_depth -= 1
+        self.loops.pop()
 
     def stmt(self, s):
         k = s.kind
@@ -495,7 +639,10 @@ class Sema:
             if root is not None and root.const:
                 self.err(f"cannot modify constant '{root.name}'", s.line)
             if s.op == "=":
-                self.assignable(lt, self.ex(s.rhs), s.line)
+                rt = self.ex(s.rhs)
+                self.assignable(lt, rt, s.line, init=s.rhs)
+                if lt.kind == "slice" and rt.kind != "slice":
+                    s.convtmp = self.new_temp(lt)
             else:
                 s.bin = Node("bin", s.line, op=s.op[0], l=s.lhs, r=s.rhs)
                 self.ex(s.bin)
@@ -520,6 +667,8 @@ class Sema:
                 self.err(f"'{k}' is not allowed inside a defer block", s.line)
             if self.loop_depth == 0:
                 self.err(f"'{k}' outside of a loop", s.line)
+            if s.label is not None and s.label not in self.loops:
+                self.err(f"no enclosing loop is labeled '{s.label}'", s.line)
         elif k == "if":
             for c, body in s.arms:
                 self.cond(c)
@@ -530,9 +679,9 @@ class Sema:
             def body():
                 self.cond(s.cond)
                 self.block(s.body)
-            self.in_loop(body)
+            self.in_loop(body, s.label)
         elif k == "loop":
-            self.in_loop(lambda: self.block(s.body))
+            self.in_loop(lambda: self.block(s.body), s.label)
         elif k == "for":
             for e in (s.lo, s.hi):
                 if not T.is_intlike(self.ex(e)):
@@ -542,8 +691,13 @@ class Sema:
             s.sym.const = True                      # the loop variable is read-only
             s.end_sym = self.new_sym("local", "$end", T.I64)
             wend = 1 if s.hi.cv is None else 0
-            self.in_loop(lambda: (self.use(s.sym, 3), self.use(s.end_sym, wend), self.block(s.body)))
+            self.in_loop(lambda: (self.use(s.sym, 3), self.use(s.end_sym, wend), self.block(s.body)),
+                         s.label)
             self.scopes.pop()
+        elif k == "foreach":
+            self.foreach(s)
+        elif k == "static":
+            self.static_var(s)
         elif k == "match":
             self.match(s)
         elif k == "region":
@@ -565,19 +719,25 @@ class Sema:
         st = self.ex(s.subject)
         if not T.is_intlike(st) or st is T.LIT and s.subject.cv is None:
             self.err(f"cannot match on {st}", s.line)
-        seen = set()
+        seen = []                              # (lo, hi) intervals already matched
         for vals, body in s.cases:
             for v in vals:
-                vt = self.ex(v)
-                if v.cv is None:
-                    self.err("a 'when' value must be a constant", v.line)
-                if st.kind == "enum" and not (vt.kind == "enum" and vt is st):
-                    self.err(f"'when' value must be a member of {st.name}", v.line)
-                if st.kind != "enum" and vt.kind == "enum":
-                    self.err("cannot match an integer against an enum member", v.line)
-                if v.cv in seen:
-                    self.err(f"duplicate 'when' value {v.cv}", v.line)
-                seen.add(v.cv)
+                nodes = list(v[1:]) if isinstance(v, tuple) else [v]
+                for x in nodes:
+                    vt = self.ex(x)
+                    if x.cv is None:
+                        self.err("a 'when' value must be a constant", x.line)
+                    if st.kind == "enum" and not (vt.kind == "enum" and vt is st):
+                        self.err(f"'when' value must be a member of {st.name}", x.line)
+                    if st.kind != "enum" and vt.kind == "enum":
+                        self.err("cannot match an integer against an enum member", x.line)
+                lo, hi = nodes[0].cv, nodes[-1].cv
+                if lo > hi:
+                    self.err(f"empty range {lo}..={hi} in 'when'", nodes[0].line)
+                if any(lo <= b and a <= hi for a, b in seen):
+                    self.err(f"duplicate 'when' value {lo}" if lo == hi else
+                             f"overlapping 'when' values {lo}..={hi}", nodes[0].line)
+                seen.append((lo, hi))
             self.block(body)
         if s.els is not None:
             self.block(s.els)
@@ -607,6 +767,10 @@ class Sema:
             elif src.kind in ("ptr", "arr"):
                 tgt = src.to if src.kind == "ptr" else src.of
                 ok = dst.to.kind == "void" or tgt.kind == "void" or T.same(dst.to, tgt)
+        elif dst.kind == "slice":
+            ok = ((src.kind == "slice" and T.same(dst.of, src.of))
+                  or (src.kind == "arr" and T.same(dst.of, src.of))
+                  or (init is not None and init.kind == "str" and dst.of is T.U8))
         elif dst.kind == "fn":
             ok = src.kind == "nil" or (src.kind == "fn" and T.same(dst, src))
         elif dst.kind == "struct":
@@ -653,14 +817,19 @@ class Sema:
             e.ty = sym.ty
         elif sym.kind == "proc":
             e.ty = sym.fnty
+        elif sym.kind == "gproc":
+            self.err(f"generic procedure '{sym.name}' needs type arguments: write {sym.name}[...]", e.line)
         else:
             self.err(f"'{sym.name}' is a type, not a value", e.line)
         return e.ty
 
     def ex(self, e):
+        if getattr(e, "_typed", False):
+            return e.ty
         t = self._ex(e)
         e.ty = t
         e.cv = self._cv(e)
+        e._typed = True
         return t
 
     def _cv(self, e):
@@ -740,6 +909,14 @@ class Sema:
                         self.err(f"enum {t.name} has no member '{rest[0]}'", e.line)
                     self.err(f"'{sym.name}' is a type, not a value", e.line)
             bt = self.ex(e.e)
+            if bt.kind == "slice":
+                if e.name == "len":
+                    e.off = 8
+                    return T.U64
+                if e.name == "ptr":
+                    e.off = 0
+                    return T.Ptr(bt.of)
+                self.err("a slice has the fields 'ptr' and 'len'", e.line)
             if bt.kind == "ptr" and bt.to.kind == "struct":
                 self.err(f"'{e.name}' is accessed through a pointer: write p^.{e.name} to dereference first", e.line)
             if bt.kind != "struct":
@@ -752,7 +929,24 @@ class Sema:
         if k == "call":
             return self.call(e)
         if k == "index":
-            bt = T.decay(self.ex(e.e))
+            g = self.path_symbol(e.e) if getattr(e, "targs", None) else None
+            if g is not None and g.kind == "gproc":
+                targs = [self.resolve_type(self.mod, node_to_type(a), e.line) for a in e.targs]
+                if len(targs) != len(g.tparams):
+                    self.err(f"'{g.name}' takes {len(g.tparams)} type argument(s)", e.line)
+                inst = self.instantiate_proc(g, targs, e.line)
+                e.kind, e.sym = "ident", inst
+                return inst.fnty
+            if len(e.targs) > 1 or e.idx.kind == "typeexpr":
+                self.err("only generic procedures take type arguments in [...]", e.line)
+            bt = self.ex(e.e)
+            if bt.kind == "slice":
+                if not T.is_intlike(self.ex(e.idx)):
+                    self.err("index must be an integer", e.line)
+                self.ensure_laid(bt.of)
+                e.esize, e.slice = T.size_of(bt.of), True
+                return bt.of
+            bt = T.decay(bt)
             if bt.kind != "ptr" or bt.to.kind == "void":
                 self.err(f"cannot index {bt}", e.line)
             if not T.is_intlike(self.ex(e.idx)):
@@ -792,8 +986,12 @@ class Sema:
         if k == "sizeof":
             t = self.resolve_type(self.mod, e.tsyn, e.line)
             self.ensure_laid(t)
-            e.val = T.size_of(t)
+            e.val = T.align_of(t) if getattr(e, "align", False) else T.size_of(t)
             return T.U64
+        if k == "typeexpr":
+            self.err("a type is not a value here", e.line)
+        if k == "slice":
+            return self.slice_expr(e)
         if k == "slit":
             return self.struct_literal(e)
         if k == "alit":
@@ -810,11 +1008,60 @@ class Sema:
             return self.if_expr(e)
         self.err(f"internal: unknown expression {k}", e.line)
 
+    def slice_expr(self, e):
+        bt = self.ex(e.e)
+        if bt.kind not in ("arr", "slice"):
+            self.err(f"cannot slice {bt}; only arrays and slices can be sliced", e.line)
+        for x in (e.lo, e.hi):
+            if x is not None and not T.is_intlike(self.ex(x)):
+                self.err("slice bounds must be integers", x.line)
+        elem = bt.of
+        self.ensure_laid(elem)
+        e.esize = T.size_of(elem)
+        res = T.Slice(elem)
+        e.tmp = self.new_temp(res)
+        return res
+
+    def foreach(self, s):
+        et = self.ex(s.e)
+        if et.kind not in ("arr", "slice") and not (s.e.kind == "str"):
+            self.err(f"cannot iterate over {et}; use an array or slice", s.line)
+        elem = T.U8 if s.e.kind == "str" else et.of
+        self.ensure_laid(elem)
+        s.esize = T.size_of(elem)
+        s.seq = self.new_sym("local", "$seq", T.Slice(elem))
+        s.seq.addr_taken = True
+        s.i = self.new_sym("local", "$i", T.I64)
+        self.scopes.append({})
+        s.vsym = self.declare_local(s.var, elem, s.line)
+        s.vsym.const = True
+        s.isym = None
+        if s.idx is not None:
+            s.isym = self.declare_local(s.idx, T.I64, s.line)
+            s.isym.const = True
+        self.in_loop(lambda: (self.use(s.i, 3), self.use(s.vsym, 3),
+                              self.use(s.isym, 2) if s.isym else None, self.block(s.body)), s.label)
+        self.scopes.pop()
+
+    def static_var(self, s):
+        ty = self.resolve_type(self.mod, s.tsyn, s.line)
+        self.ensure_laid(ty)
+        self.nstatic += 1
+        sym = Symbol("global", f"{self.proc.name}__static{self.nstatic}_{s.name}", self.mod,
+                     node=s, ty=ty, init=None)
+        if s.init is not None:
+            self.global_init(sym, s)
+        if s.name in self.scopes[-1]:
+            self.err(f"'{s.name}' is already declared in this scope", s.line)
+        self.scopes[-1][s.name] = sym
+
     def struct_literal(self, e):
         t = self.resolve_type(self.mod, e.tsyn, e.line)
         if t.kind != "struct":
             self.err(f"'{'.'.join(e.tsyn[1])}' is not a struct type", e.line)
         self.ensure_laid(t)
+        if t.union and len(e.fields) > 1:
+            self.err("a union literal initialises at most one field", e.line)
         seen = set()
         for fname, fe in e.fields:
             fld = next((f for f in t.fields if f[0] == fname), None)
@@ -834,7 +1081,7 @@ class Sema:
             types.append(self.ex(v))
         types.append(self.ex(e.els))
         first = next((t for t in types if t.kind != "nil"), types[0])
-        if any(t is T.VOID or t.kind in ("arr", "struct") for t in types):
+        if any(t is T.VOID or t.kind in ("arr", "struct", "slice") for t in types):
             self.err("if-expression branches must produce values", e.line)
         if all(T.is_intlike(t) and t.kind not in ("enum",) for t in types):
             res = types[0]
@@ -858,6 +1105,10 @@ class Sema:
                     self.err("syscall arguments must be scalars", a.line)
             e.builtin = "syscall"
             return T.I64
+        inst = self.generic_call_target(e)
+        if inst is not None:
+            fn.kind, fn.sym, fn.ty, fn._typed = "ident", inst, inst.fnty, True
+            fn.line = e.line
         ft = self.ex(fn)
         if ft.kind != "fn":
             self.err("only procedures and procedure values can be called", e.line)
@@ -868,10 +1119,10 @@ class Sema:
             self.err(f"'{name}' takes {len(ft.params)} argument(s), got {len(e.args)}", e.line)
         for a, pt in zip(e.args, ft.params):
             self.assignable(pt, self.ex(a), a.line, init=a)
-            if pt.kind == "struct":
+            if T.is_struct_like(pt):
                 a.argtmp = self.new_temp(pt)
         e.ftype = ft
-        if ft.ret.kind == "struct":
+        if T.is_struct_like(ft.ret):
             e.tmp = self.new_temp(ft.ret)
         return ft.ret
 

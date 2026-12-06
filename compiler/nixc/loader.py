@@ -11,6 +11,7 @@ from pathlib import Path
 from .errors import NixError
 from .lexer import tokenize
 from .parser import Parser
+from .version import EDITION
 
 
 class Module:
@@ -35,20 +36,24 @@ def libix_dir(home):
     return Path(home) / "libix" / "src"
 
 
-def parse_file(path):
+def parse_file(path, edition=EDITION):
     src = Path(path).read_text(encoding="utf-8")
-    return Parser(tokenize(src, str(path)), str(path)).parse_program()
+    return Parser(tokenize(src, str(path), edition), str(path), edition).parse_program()
 
 
 class Loader:
-    def __init__(self, home, include_dirs=()):
+    def __init__(self, home, include_dirs=(), edition=EDITION, packages=None,
+                 package_editions=None):
         self.home = Path(home)
         self.include = [Path(d) for d in include_dirs]
+        self.edition = edition
+        self.packages = {k: Path(v) for k, v in (packages or {}).items()}
+        self.package_editions = package_editions or {}
         self.prog = Program()
 
     def load_entry(self, path):
         path = Path(path)
-        items = parse_file(path)
+        items = parse_file(path, self.edition)
         decl = next((i for i in items if i.kind == "module"), None)
         mpath = decl.path if decl else [path.stem.replace("-", "_")]
         mod = self._register(mpath, path, items)
@@ -71,9 +76,20 @@ class Loader:
         self.prog.by_name[mod.name] = mod
         return mod
 
+    def edition_of(self, mpath):
+        """The standard library is always compiled with the newest edition;
+        package modules with their package's edition."""
+        if mpath[0] == "ix":
+            return EDITION
+        return self.package_editions.get(mpath[0], self.edition)
+
     def _find(self, mpath, importer):
         if mpath[0] == "ix":
             cand = [libix_dir(self.home).joinpath(*mpath[1:]).with_suffix(".nix")]
+        elif mpath[0] in self.packages:
+            root = self.packages[mpath[0]]
+            cand = [root.joinpath(*mpath[1:]).with_suffix(".nix") if len(mpath) > 1
+                    else root / "lib.nix"]
         else:
             rel = Path(*mpath).with_suffix(".nix")
             cand = [Path(importer).parent / rel] if importer else []
@@ -90,7 +106,7 @@ class Loader:
         f = self._find(mpath, importer)
         if f is None:
             raise NixError(f"cannot find module '{name}'", line, importer_name)
-        items = parse_file(f)
+        items = parse_file(f, self.edition_of(mpath))
         mod = self._register(mpath, f, items)
         self._resolve_uses(mod)
         return mod
@@ -99,10 +115,11 @@ class Loader:
         for it in mod.items:
             if it.kind == "use":
                 target = self._load(it.path, mod.filename, it.line, mod.filename)
-                prev = mod.aliases.get((it.path[-1],))
+                alias = it.alias or it.path[-1]
+                prev = mod.aliases.get((alias,))
                 if prev is not None and prev is not target:
-                    raise NixError(f"'{it.path[-1]}' already names module '{prev.name}'; "
-                                   f"the last component of each 'use' path must be unique", it.line,
-                                   mod.filename)
+                    raise NixError(f"'{alias}' already names module '{prev.name}'; "
+                                   f"the last component of each 'use' path must be unique "
+                                   f"(or rename one with 'use ... as ...')", it.line, mod.filename)
                 mod.aliases[tuple(it.path)] = target
-                mod.aliases[(it.path[-1],)] = target
+                mod.aliases[(alias,)] = target

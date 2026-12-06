@@ -10,8 +10,9 @@ hand, and talk to the kernel. Its syntax is deliberately **unlike C and Rust**:
 no semicolons, no braces, no header files, no preprocessor, keyword-closed
 blocks, postfix dereference, and word operators.
 
-Current version: **NIX-2612c** - language edition **2612c is frozen**
-(see the [language specification](docs/user/language-specification.md))
+Current version: **NIX-2612d** - language editions **2612c and 2612d are frozen**
+(see the [2612c specification](docs/user/language-specification.md) and the
+[2612d addendum](docs/user/language-specification-2612d.md))
 
 Since NIX-2612b the compiler no longer goes through C, and since NIX-2612c it
 generates **register-based** code (promoted locals, fused compare-and-branch,
@@ -44,6 +45,7 @@ python3 bin/nixc examples/hello.nix -o hello
 python3 bin/nixc -S examples/hello.nix        # show the generated assembly
 python3 bin/nixc --listing examples/hello.nix # address | machine code | assembly
 python3 bin/nixedit examples/hello.nix        # the built-in editor
+python3 bin/nix new demo && cd demo && python3 ../bin/nix run   # project tool
 make test                                      # regression suite
 ```
 
@@ -57,6 +59,13 @@ cmd. Write code, press **F5** to build, **F6** to build and run; compile errors
 are shown in an output pane and the cursor jumps to the failing line. **Ctrl-E**
 opens a command line (`build`, `run`, `asm`, `save`, `open`, `!<any shell
 command>`). See [`docs/user/editor.md`](docs/user/editor.md).
+
+## The project tool: `nix`
+
+`nix` builds and manages whole projects: `nix new`, `build`, `run`, `test`,
+`fmt`, `add` / `remove` / `update` (dependencies with a lock file), `package`
+and `publish` (registry). `nix fmt` is the canonical formatter, also on
+**Ctrl-F** in the editor. See [`docs/user/nix-tool.md`](docs/user/nix-tool.md).
 
 ## A taste of NIX
 
@@ -93,10 +102,12 @@ end
 |------|----------|
 | `compiler/nixc/` | Compiler: lexer, parser, loader, semantic analysis, x86-64 code generator, machine-code encoder, ELF writer, driver |
 | `compiler/nixedit/` | The built-in editor |
-| `libix/src/` | libix, the runtime library, written in NIX (`mem`, `str`, `io`, `math`, `sys`) |
-| `bin/` | Launchers: `nixc`, `nixedit` (+ `.ps1` and `.cmd` for Windows) |
+| `compiler/nixfmt/` | The `nix fmt` formatter |
+| `compiler/nixpkg/` | The `nix` project tool (manifest, resolver, lock file, registry, tests) |
+| `libix/src/` | libix, the runtime library, written in NIX (`mem`, `str`, `io`, `math`, `sys`, `vec`, `slice`) |
+| `bin/` | Launchers: `nixc`, `nixedit`, `nix` (+ `.ps1` and `.cmd` for Windows) |
 | `examples/` | Example programs |
-| `tests/` | Regression tests (`cases/`, `errors/`, `test_editor.py`) |
+| `tests/` | Regression tests (`cases/`, `errors/`, `traps/`, `compat/`, fuzz, unittest suites) |
 | `docs/user/` | Tutorials and references for NIX programmers |
 | `docs/dev/` | Compiler, backend, libix and editor internals |
 | `docs/project/` | Philosophy, versioning, roadmap, licensing, changelog |
@@ -106,14 +117,17 @@ See [`docs/README.md`](docs/README.md) for the documentation index.
 
 ## Status
 
-NIX-2612c freezes the language: syntax and semantics of edition 2612c are
-fixed and later editions only add features
-([freeze policy](docs/project/spec-freeze.md)). The language has: modules with
+NIX-2612c froze the language; edition 2612d only adds to it
+([freeze policy](docs/project/spec-freeze.md)). Edition 2612c has: modules with
 `pub` visibility, structs (by value, literals), enums, type aliases, procedure
 values, `match`, `defer`, `region`, `loop`, if-expressions, constants and
-initialised globals. See [`docs/project/roadmap.md`](docs/project/roadmap.md)
-for what comes next. Target: Linux x86-64. Not yet in the language: floating
-point (reserved), slices, generics, other CPUs and operating systems.
+initialised globals. Edition 2612d adds **generics** (types and procedures),
+**slices** with bounds-checked indexing and slicing, **unions**, **labeled
+loops**, inclusive ranges and range patterns, `static` locals, `alignof` and
+`use ... as`. Use `--edition 2612c` to compile as the older edition. See
+[`docs/project/roadmap.md`](docs/project/roadmap.md) for what comes next.
+Target: Linux x86-64. Not yet in the language: floating point (reserved),
+other CPUs and operating systems.
 
 ## Licensing
 

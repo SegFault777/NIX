@@ -57,6 +57,29 @@ Unbuffered I/O on file descriptors 0 (stdin), 1 (stdout), 2 (stderr).
 | `read(fd, buf, n) -> i64` | Read bytes |
 | `read_line(buf, cap) -> i64` | Read a line; length, or -1 at EOF |
 
+| `print_bytes(s: []u8)`, `println_bytes(s: []u8)` | Write a byte slice (2612d) |
+
+## ix.vec (2612d)
+
+`Vec[T]` is a growable array (`data`, `len`, `cap`). All procedures are generic.
+
+| Function | Description |
+|----------|-------------|
+| `new[T]() -> Vec[T]` | Empty vector, no allocation; write `vec.new[i32]()` |
+| `push(v: ^Vec[T], x: T)` | Append, growing the storage when needed |
+| `pop(v: ^Vec[T]) -> T` | Remove and return the last element (the vector must not be empty; not checked) |
+| `items(v: ^Vec[T]) -> []T` | Slice over the current elements (invalid after the next `push`) |
+| `clear(v)`, `free(v)` | Set the length to 0 / release the storage |
+
+## ix.slice (2612d)
+
+| Function | Description |
+|----------|-------------|
+| `copy[T](dst: []T, src: []T) -> usize` | Copy `min(dst.len, src.len)` elements; returns the count |
+| `fill[T](s: []T, value: T)` | Set every element |
+| `reverse[T](s: []T)` | Reverse in place |
+| `sort[T](s: []T, less: proc(T, T) -> bool)` | In-place quicksort with insertion sort for short ranges |
+
 ## ix.math
 
 Integer helpers on `i64`: `abs`, `min`, `max`, `clamp(v, lo, hi)`,

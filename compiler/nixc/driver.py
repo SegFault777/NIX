@@ -11,7 +11,7 @@ from .codegen import CodeGen
 from .errors import NixError
 from .loader import Loader
 from .sema import Sema
-from .version import EDITION, NIX_VERSION
+from .version import EDITION, EDITIONS, NIX_VERSION
 
 
 def nix_home():
@@ -20,9 +20,10 @@ def nix_home():
     return Path(env) if env else Path(__file__).resolve().parents[2]
 
 
-def compile_program(path, include_dirs=()):
-    """Run the full pipeline; returns the finished CodeGen."""
-    prog = Loader(nix_home(), include_dirs).load_entry(path)
+def compile_program(path, include_dirs=(), edition=EDITION, packages=None, package_editions=None):
+    """Run the full pipeline; returns the finished CodeGen.  `packages` maps a
+    package name to the directory holding its modules (see `nix build`)."""
+    prog = Loader(nix_home(), include_dirs, edition, packages, package_editions).load_entry(path)
     Sema(prog).run()
     return CodeGen(prog).generate()
 
@@ -61,7 +62,9 @@ def main(argv=None):
                     help="print address / machine code / assembly for every instruction")
     ap.add_argument("--run", action="store_true", help="run the program after building (Linux)")
     ap.add_argument("-I", dest="include", action="append", default=[], help="module search directory")
-    ap.add_argument("--edition", default=EDITION, help=f"language edition (only {EDITION})")
+    ap.add_argument("--edition", default=EDITION, help=f"language edition: {', '.join(EDITIONS)}")
+    ap.add_argument("-P", "--package", action="append", default=[], metavar="NAME=DIR",
+                    help="make the modules in DIR available as package NAME")
     ap.add_argument("--version", action="store_true")
     args = ap.parse_args(argv)
 
@@ -70,10 +73,14 @@ def main(argv=None):
         return 0
     if not args.input:
         ap.error("no input file")
-    if args.edition != EDITION:
-        ap.error(f"unsupported language edition '{args.edition}' (this compiler implements {EDITION})")
+    if args.edition not in EDITIONS:
+        ap.error(f"unsupported language edition '{args.edition}' (this compiler implements {', '.join(EDITIONS)})")
+    packages = {}
+    for spec in args.package:
+        name, _, directory = spec.partition("=")
+        packages[name] = directory
     try:
-        cg = compile_program(args.input, args.include)
+        cg = compile_program(args.input, args.include, args.edition, packages)
         if args.emit_asm:
             text = cg.assembly_text()
             if args.output:

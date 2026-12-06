@@ -1,19 +1,18 @@
 # Roadmap
 
-Status of NIX-2612c: language edition 2612c frozen, register-based x86-64
-backend, libix in NIX. Items are in rough priority order and are not promises.
+Status of NIX-2612d: language editions 2612c and 2612d frozen, register-based
+x86-64 backend, libix in NIX, `nix` project tool and `nix fmt`. Items are in rough priority order and are not promises.
 Language items become new **editions** (see [spec freeze](spec-freeze.md)); all
 of them are expressible without changing the meaning of 2612c programs.
 
 ## Language (future editions)
 
 * Floating point (`f32`, `f64`, reserved) with SSE2 code generation.
-* Slices (`[]T`, pointer + length) and `for x in slice`.
-* Tagged unions (`union`, reserved) and exhaustive `match` on them.
-* Generics / compile-time parameters (`generic`, reserved).
+* Tagged unions and exhaustive `match` on them (plain `union` shipped in 2612d).
+* Generic constraints / traits (`trait`, `impl`, reserved); shared generic instances.
 * Inline assembly (`asm`, reserved) now that the compiler has its own assembler.
 * Foreign linkage (`extern`, reserved) for non-NIX libraries.
-* Labeled `break` and `continue`; multiple return values.
+* Multiple return values.
 * Checked arithmetic modes.
 
 ## Compiler
@@ -30,11 +29,12 @@ of them are expressible without changing the meaning of 2612c programs.
 
 * Thread-safe allocator, size-class bins, returning memory to the OS.
 * Buffered I/O, files and directories, formatting.
-* Collections (`ix.vec`, `ix.map`), string builder, random.
+* More collections (`ix.map`; `ix.vec` and `ix.slice` shipped in 2612d), string builder, random.
 * Command-line argument and environment helpers.
 
 ## Tools
 
 * nixedit: search and replace, multiple buffers, mouse, jump-to-definition.
-* Package manager and build tool (`nix build`).
-* Formatter (`nix fmt`) and a language server.
+* Language server (LSP).
+* `nix publish` to remote registries; registry server.
+* Done in 2612d: package manager and build tool (`nix`), formatter (`nix fmt`).

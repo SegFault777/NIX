@@ -5,8 +5,10 @@
 NIX versions are named NIX-YYMMx where YYMM is the release cycle
 (year and month) and x is a letter naming the revision inside the cycle.
 """
-NIX_VERSION = "NIX-2612c"
+NIX_VERSION = "NIX-2612d"
 
-# The language edition implemented by this compiler.  The specification of
-# edition 2612c is frozen: see docs/user/language-specification.md.
-EDITION = "2612c"
+# Language editions understood by this compiler (oldest first).  The edition
+# is part of the language contract: a program written for an edition keeps its
+# meaning in every later edition.  Specifications: docs/user/.
+EDITIONS = ("2612c", "2612d")
+EDITION = EDITIONS[-1]

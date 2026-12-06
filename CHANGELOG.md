@@ -1,5 +1,39 @@
 # Changelog
 
+## NIX-2612d (December 2026)
+
+**Language edition 2612d, the `nix` project tool and the `nix fmt` formatter.**
+
+* **Edition 2612d** ([addendum](docs/user/language-specification-2612d.md)):
+  generic types and procedures (`type Box[T]`, `proc f[T]`, inference and
+  explicit `f[i32](...)`), slices `[]T` with bounds-checked indexing and
+  `a[x..y]`, `a[x..=y]`, `a[x..]`, `a[..y]`, `for x in` / `for i, x in` over
+  arrays and slices, unions, labeled loops (`break name`, `continue name`),
+  inclusive ranges `a..=b` and range patterns in `match`, `static var`,
+  `alignof(T)`, `use m as alias`. `nixc --edition 2612c|2612d`; new constructs
+  are errors under 2612c, and nothing in 2612c changed meaning.
+  `union` and `static` (reserved in 2612c) are now keywords; `alignof` is a
+  keyword only under 2612d.
+* **Bounds traps**: a bad slice index or bound prints
+  `index or slice bound out of range` and exits with status 134.
+* **`nix` project tool**: `new init build check run test clean fmt add remove
+  update tree package publish search info`; manifest `nix.toml`, lock file
+  `nix.lock`, semantic-version resolver, path and registry dependencies,
+  `.nixpkg` packages with checksums, test runner. See
+  [docs/user/nix-tool.md](docs/user/nix-tool.md).
+* **`nix fmt`**: token-preserving, idempotent formatter (`--check`, `--diff`);
+  `libix`, `examples` and `tests/cases` are formatted with it.
+* **nixedit**: `Ctrl-F` / `fmt` formats the buffer; F5/F6 build the whole
+  project when the file belongs to one; fixed a lost trailing newline after
+  formatting.
+* **libix**: `ix.vec` (`Vec[T]`), `ix.slice` (`copy fill reverse sort`),
+  `io.print_bytes`, `io.println_bytes`.
+* **Tests**: 71 checks in `tests/run_tests.sh` plus 39 unittests (editor,
+  formatter, package tool); semantic fuzz test; 14 programs re-run under
+  `--edition 2612c`.
+* Known limits: at most five promoted variables, generic instances are not
+  shared between modules, publishing to remote registries is not implemented.
+
 ## NIX-2612c (December 2026)
 
 **Language edition 2612c is frozen, and the code generator no longer is a stack machine.**

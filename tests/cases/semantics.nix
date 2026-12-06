@@ -2,8 +2,8 @@
 -- Copyright (C) 2026 The NIX Authors
 -- Integer semantics, structs, globals, regions and control flow.
 use ix.io
-use ix.mem
 use ix.math
+use ix.mem
 
 type Pair = struct
     a: i16
@@ -27,7 +27,7 @@ proc first_over(limit: i32) -> i32 is
             val p: ^i32 = cast(^i32, mem.arena_alloc(r, 4))
             p^ = cast(i32, i * i)
             if p^ > limit then
-                return cast(i32, i)          -- region freed on return
+                return cast(i32, i)  -- region freed on return
             end
         end
     end

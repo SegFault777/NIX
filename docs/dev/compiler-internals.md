@@ -21,6 +21,37 @@ resolved types are `types.Type` objects stored in `.ty`.
   is a struct literal; `[N]T {` starts an array literal; `if` in expression
   position is an if-expression.
 
+## Editions (2612d)
+
+`lexer.EDITIONS = ("2612c", "2612d")` and `EDITION` is the newest. The parser
+receives the selected edition and calls `need_edition(what)` for every 2612d
+construct, which raises `<what> requires language edition 2612d` under 2612c.
+Keywords: `KEYWORDS_2612D` (`union`, `static`, `alignof`) are keywords only
+under 2612d; under 2612c `union` and `static` stay reserved words and
+`alignof` is an identifier. Every new rule needs a test (spec D10).
+
+## Generics and slices (2612d)
+
+* **Instantiation.** `Sema.instantiate_type` and `instantiate_proc` deep-copy
+  the declaration AST with a type map (`self.tmap`) and analyse the copy as an
+  ordinary struct or procedure. Procedure instances get a mangled name
+  (`Name__<n>`); instances are cached in `Sema.insts` by (declaration, argument
+  type names), so one program has one instance per argument list. `unify(pat, aty, tparams, binds,
+  weak)` infers type arguments from argument types; untyped integer constants
+  bind weakly (default `i64`).
+* **Slices.** A slice is a 16-byte struct-like value (`ptr`, `len`). Arrays and
+  string literals convert to slices in `coerce`; indexing and slicing emit a
+  bounds check that jumps to the `__nix_oob` stub (message, exit 134).
+* **Unions** reuse the struct layout code with every field at offset 0
+  (`type.union`); a literal initialises at most one field.
+* **Loops.** Labels are kept on loop nodes; `break name` / `continue name`
+  resolve to the matching loop's labels. Inclusive range loops are tested with
+  `jle` (`s.incl` in `codegen.py`); `tests/cases/range_max.nix` pins that they
+  terminate at the type maximum. `for x in` over slices and arrays is lowered by
+  `CodeGen.foreach`.
+* **`static var`** becomes a global named `<proc>__static<n>_<name>`, visible
+  only in its scope.
+
 ## Loader
 
 `Loader.load_entry()` parses the entry file, then follows every `use`:

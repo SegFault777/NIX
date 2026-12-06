@@ -22,6 +22,10 @@ KEYWORDS = {
 # Words reserved for future editions of the language (see the specification).
 RESERVED = {"asm", "extern", "union", "trait", "impl", "generic", "async", "await",
             "static", "volatile", "atomic"}
+# Keywords introduced by edition 2612d.  Under edition 2612c `alignof` is an
+# ordinary identifier and `union`/`static` stay reserved.
+KEYWORDS_2612D = {"union", "static", "alignof"}
+EDITIONS = ("2612c", "2612d")
 
 _TOKEN_RE = re.compile(
     r'''
@@ -33,7 +37,7 @@ _TOKEN_RE = re.compile(
     | (?P<ident>[A-Za-z_][A-Za-z0-9_]*)
     | (?P<str>"(?:\\.|[^"\\\n])*")
     | (?P<char>'(?:\\.|[^'\\\n])')
-    | (?P<op>\.\.|->|==|!=|<=|>=|\+=|-=|\*=|/=|[-+*/%<>=(),:.@^\[\]{}])
+    | (?P<op>\.\.=|\.\.|->|==|!=|<=|>=|\+=|-=|\*=|/=|[-+*/%<>=(),:.@^\[\]{}])
     ''',
     re.X,
 )
@@ -46,7 +50,7 @@ class Token:
     line: int
 
 
-def tokenize(src, filename="<input>"):
+def tokenize(src, filename="<input>", edition="2612d"):
     tokens, pos, line = [], 0, 1
     while pos < len(src):
         m = _TOKEN_RE.match(src, pos)
@@ -59,9 +63,10 @@ def tokenize(src, filename="<input>"):
             continue
         if kind in ("ws", "comment"):
             continue
-        if kind == "ident" and text in RESERVED:
+        new = edition >= "2612d"
+        if kind == "ident" and text in RESERVED and not (new and text in KEYWORDS_2612D):
             raise NixError(f"'{text}' is reserved for a future edition of the language", line, filename)
-        if kind == "ident" and text in KEYWORDS:
+        if kind == "ident" and (text in KEYWORDS or (new and text in KEYWORDS_2612D)):
             kind = "kw"
         tokens.append(Token(kind, text, line))
     tokens.append(Token("eof", "", line))

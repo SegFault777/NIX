@@ -31,6 +31,6 @@ memory, systems programming) but not their *style*.
 
 ## Stability
 
-The language is small on purpose so that it can be frozen: edition 2612c fixes
+The language is small on purpose so that it can be frozen: editions 2612c and 2612d fix
 syntax and semantics, and later editions only add. See
 [spec freeze](spec-freeze.md).

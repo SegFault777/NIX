@@ -84,6 +84,22 @@ class EditorTests(unittest.TestCase):
         ed = self.session(["a", "ctrl-q", "b", "ctrl-q", "ctrl-q"])
         self.assertFalse(ed.running)
 
+    def test_format_key_and_command(self):
+        Path(self.path).write_text("proc main()->i32 is\nreturn  0\nend\n")
+        ed = self.session(["ctrl-f", "ctrl-s", "ctrl-q"])
+        self.assertEqual(Path(self.path).read_text(), "proc main() -> i32 is\n    return 0\nend\n")
+        ed = self.session(["ctrl-e"] + typed("fmt") + ["enter", "ctrl-q"])
+        self.assertEqual(ed.message, "already formatted")
+
+    def test_build_inside_a_project(self):
+        from nixpkg import scaffold
+        proj = Path(self.tmp.name) / "proj"
+        scaffold.create(proj, "proj")
+        self.path = str(proj / "src" / "main.nix")
+        ed = self.session(["ctrl-r", "ctrl-q"])
+        self.assertTrue((proj / "target" / "bin" / "proj").is_file())
+        self.assertIn("Hello from proj!", ed.output)
+
     def test_render_has_status(self):
         term = FakeTerminal([])
         ed = Editor(term, self.path)

@@ -6,6 +6,10 @@ PREFIX ?= /usr/local
 
 test:
 	sh tests/run_tests.sh
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest tests.test_editor tests.test_fmt tests.test_nixpkg
+
+fmt:
+	$(PYTHON) bin/nix fmt examples libix tests/cases
 
 examples:
 	@for f in examples/*.nix; do \
@@ -24,5 +28,6 @@ install:
 	cp -r compiler libix bin assets $(PREFIX)/share/nix/
 	ln -sf $(PREFIX)/share/nix/bin/nixc $(PREFIX)/bin/nixc
 	ln -sf $(PREFIX)/share/nix/bin/nixedit $(PREFIX)/bin/nixedit
+	ln -sf $(PREFIX)/share/nix/bin/nix $(PREFIX)/bin/nix
 
-.PHONY: test examples edit clean install
+.PHONY: test fmt examples edit clean install

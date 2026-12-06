@@ -14,7 +14,9 @@ HELP = [
     "NIX editor " + NIX_VERSION,
     "Ctrl-S save   Ctrl-Q quit   Ctrl-Z undo   Ctrl-O show/hide output",
     "Ctrl-B / F5  build          Ctrl-R / F6  build and run",
-    "Ctrl-E       command line:  build  run  asm  save [f]  open f  new  help  quit  !<shell cmd>",
+    "Ctrl-F       format the file (like `nix fmt`)",
+    "Ctrl-E       command line:  build  run  asm  fmt  save [f]  open f  new  help  quit  !<shell cmd>",
+    "Inside a project (nix.toml) F5 / F6 build the whole project like `nix build`.",
     "Arrows, Home, End, PgUp, PgDn move; Tab inserts 4 spaces.",
 ]
 
@@ -127,6 +129,8 @@ class Editor:
             self.build()
         elif k in ("ctrl-r", "f6"):
             self.build(run=True)
+        elif k == "ctrl-f":
+            self.format()
         elif k == "ctrl-o":
             self.show_output = not self.show_output
         elif k == "ctrl-e":
@@ -155,11 +159,30 @@ class Editor:
             return
         self.running = False
 
+    def format(self):
+        new, error = actions.format_text(self.buf.text)
+        if error:
+            self.message = "cannot format: " + error
+            return False
+        if new == self.buf.text:
+            self.message = "already formatted"
+            return True
+        row, col = self.buf.row, self.buf.col
+        self.buf.snapshot()
+        self.buf.lines = new.split("\n")  # keep the trailing "" so text == new
+        self.buf.goto(row, col)
+        self.message = "formatted"
+        return True
+
     def build(self, run=False):
         if not self.path or self.buf.dirty:
             if not self.save():
                 return False
-        ok, lines, exe, err = actions.build(self.path)
+        root = actions.project_root(self.path)
+        if root is not None:
+            ok, lines, exe, err = actions.build_project(root, self.path)
+        else:
+            ok, lines, exe, err = actions.build(self.path)
         self.output, self.show_output = lines, True
         self.error_line = err
         if not ok:
@@ -168,7 +191,9 @@ class Editor:
             self.message = "build failed"
             return False
         self.exe, self.message = exe, "build ok"
-        if run:
+        if run and exe is None:
+            self.output.append("-- this project has no binary to run")
+        elif run:
             self.output += actions.run(exe)
             self.message = "ran " + exe
         return True
@@ -180,6 +205,8 @@ class Editor:
         if text.startswith("!"):
             self.output = actions.shell_command(text[1:], str(Path(self.path).parent) if self.path else None)
             self.show_output = True
+        elif word == "fmt":
+            self.format()
         elif word == "build":
             self.build()
         elif word == "run":

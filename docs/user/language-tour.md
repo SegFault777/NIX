@@ -1,7 +1,8 @@
 # Language tour
 
 This tour shows the language by example. The precise rules are in the
-[language specification](language-specification.md) (edition 2612c, frozen).
+[language specification](language-specification.md) (edition 2612c, frozen) and
+the [2612d addendum](language-specification-2612d.md).
 
 ## Comments and layout
 
@@ -182,3 +183,60 @@ syscall(1, 1, msg, 12)      -- write(1, msg, 12) on Linux
 
 `proc main() -> i32` or `proc main(argc: i32, argv: ^^u8) -> i32` in the entry
 file. A `main` without a return type exits with status 0.
+
+## Edition 2612d features
+
+```nix
+use ix.io
+use ix.vec
+use ix.slice as sl                       -- use ... as
+
+type Word = union                        -- all fields at offset 0
+    whole: u32
+    bytes: [4]u8
+end
+
+proc larger[T](a: T, b: T) -> T is       -- generic procedure
+    return if a > b then a else b end
+end
+
+proc sum(s: []i32) -> i64 is             -- slice: pointer + length
+    var total: i64 = 0
+    for i, x in s do                     -- index and element
+        total += x
+    end
+    return total
+end
+
+proc counter() -> i64 is
+    static var calls: i64                -- keeps its value between calls
+    calls += 1
+    return calls
+end
+
+proc main() -> i32 is
+    var a: [5]i32
+    for i in 0..=4 do                    -- inclusive range
+        a[i] = cast(i32, i)
+    end
+    io.print_i64(sum(a[1..4]))           -- slicing is bounds-checked
+    outer: for i in 1..=9 do             -- labeled loop
+        for j in 1..=9 do
+            if i * j == 12 then
+                break outer
+            end
+        end
+    end
+    var v = vec.new[i64]()               -- Vec[T] from ix.vec
+    vec.push(@v, larger(3, 9))
+    match v.len do
+        when 1..=9 then io.println(" small")
+        else io.println(" big")
+    end
+    vec.free(@v)
+    return 0
+end
+```
+
+An out-of-range slice index or bound prints `index or slice bound out of range`
+and ends the program with status 134.
