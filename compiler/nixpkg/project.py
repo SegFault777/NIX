@@ -49,9 +49,11 @@ class Plan:
 
 
 class Project:
-    def __init__(self, root, registry=None, cache=None):
+    def __init__(self, root, registry=None, cache=None, target=None):
         self.root = Path(root)
         self.manifest = mf.load(self.root)
+        from nixc.targets import resolve
+        self.triple = resolve(target or self.manifest.target)
         self.registry = Registry(registry)
         self.cache = Path(cache) if cache else default_cache()
         self.target = self.root / "target"
@@ -93,11 +95,12 @@ class Project:
 
     # ---- compiling -----------------------------------------------------
     def compile(self, entry, plan):
-        return compile_program(str(entry), (), self.manifest.edition, plan.packages, plan.editions)
+        return compile_program(str(entry), (), self.manifest.edition, plan.packages, plan.editions,
+                               target=self.triple)
 
     def fingerprint(self, entry, plan, extra=""):
         h = hashlib.sha256()
-        h.update(f"{nixc_version.NIX_VERSION}|{self.manifest.edition}|{extra}|{entry}".encode())
+        h.update(f"{nixc_version.NIX_VERSION}|{self.manifest.edition}|{self.triple}|{extra}|{entry}".encode())
         for n in sorted(plan.reachable):
             h.update(n.encode())
             for p in sorted(Path(plan.pkgs[n].src).rglob("*.nix")):
@@ -120,7 +123,8 @@ class Project:
         bins = self.targets(only)
         if not bins and not self.manifest.is_lib():
             raise BuildError("nothing to build: create src/main.nix (binary) or src/lib.nix (library)")
-        out_dir = self.target / "bin"
+        from nixc.targets import DEFAULT
+        out_dir = self.target / "bin" if self.triple is DEFAULT else self.target / self.triple.triple / "bin"
         out_dir.mkdir(parents=True, exist_ok=True)
         fpfile = self.target / ".fingerprints.json"
         fps = json.loads(fpfile.read_text()) if fpfile.is_file() else {}
@@ -129,7 +133,8 @@ class Project:
             pk = plan.pkgs[p]
             status("Compiling" if False else "Using", f"{p} v{pk.version} ({pk.source})") if verbose else None
         for name, entry in bins:
-            exe = out_dir / (name + (".elf" if os.name == "nt" else ""))
+            suffix = self.triple.suffix or (".elf" if os.name == "nt" or self.triple.os == "none" else "")
+            exe = out_dir / (name + suffix)
             fp = self.fingerprint(entry, plan, f"asm={emit_asm}")
             if exe.is_file() and fps.get(name) == fp:
                 status("Fresh", f"{name} v{self.manifest.version} ({human(exe.stat().st_size)})")
@@ -171,7 +176,8 @@ class Project:
             entry = Path(tmp) / "__check.nix"
             uses = "".join(f"use {'.'.join(m)} as m{i}\n" for i, m in enumerate(mods))
             entry.write_text(uses + "\nproc main() -> i32 is\n    return 0\nend\n", encoding="utf-8")
-            compile_program(str(entry), (), nixc_version.EDITION, plan.packages, plan.editions).build()
+            compile_program(str(entry), (), nixc_version.EDITION, plan.packages, plan.editions,
+                            target=self.triple).build()
 
     def clean(self):
         if self.target.exists():

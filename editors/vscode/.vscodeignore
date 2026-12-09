@@ -1,0 +1,9 @@
+.vscode/**
+**/*.map
+**/__pycache__/**
+**/*.pyc
+node_modules/.bin/**
+node_modules/**/test/**
+node_modules/**/*.md
+!README.md
+!CHANGELOG.md

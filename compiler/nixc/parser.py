@@ -15,7 +15,7 @@ BINOPS = {
     "*": (10, "*"), "/": (10, "/"), "%": (10, "%"),
 }
 UNARY_BP = 11
-ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
+ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=", "%=")
 BLOCK_END = ("end", "elif", "else", "when")
 LOOP_KW = ("while", "for", "loop")
 
@@ -40,7 +40,7 @@ def node_to_type(node):
 
 
 class Parser:
-    def __init__(self, tokens, filename="<input>", edition="2612d"):
+    def __init__(self, tokens, filename="<input>", edition="2612e"):
         self.toks = tokens
         self.i = 0
         self.fn = filename
@@ -55,9 +55,9 @@ class Parser:
     def err(self, msg, tok=None):
         raise NixError(msg, (tok or self.tok).line, self.fn)
 
-    def need_edition(self, what, tok=None):
-        if self.edition < "2612d":
-            self.err(f"{what} requires language edition 2612d", tok)
+    def need_edition(self, what, tok=None, since="2612d"):
+        if self.edition < since:
+            self.err(f"{what} requires language edition {since}", tok)
 
     def at(self, text):
         t = self.tok
@@ -264,7 +264,9 @@ class Parser:
             loop = self.stmt()
             loop.label = t.text
             return loop
-        if self.at("var") or self.at("val"):
+        if self.at("var") or self.at("val") or self.at("const"):
+            if self.at("const"):
+                self.need_edition("local 'const'", since="2612e")
             self.advance()
             name, ty, init = self.ident(), None, None
             if self.accept(":"):
@@ -273,10 +275,10 @@ class Parser:
                 init = self.expr()
             if ty is None and init is None:
                 self.err(f"'{name}' needs a type or an initializer", t)
-            if t.text == "val" and init is None:
-                self.err(f"'val {name}' needs an initializer", t)
+            if t.text in ("val", "const") and init is None:
+                self.err(f"'{t.text} {name}' needs an initializer", t)
             return Node("decl", line, name=name, tsyn=ty, init=init,
-                        const=(t.text == "val"))
+                        const=(t.text in ("val", "const")), constexpr=(t.text == "const"))
         if self.accept("static"):
             self.expect("var")
             name = self.ident()
@@ -350,6 +352,8 @@ class Parser:
         e = self.expr()
         for op in ASSIGN_OPS:
             if self.at(op):
+                if op == "%=":
+                    self.need_edition("'%='", since="2612e")
                 self.advance()
                 return Node("assign", line, op=op, lhs=e, rhs=self.expr())
         return Node("expr", line, e=e)

@@ -1,4 +1,4 @@
-# NIX documentation (NIX-2612d)
+# NIX documentation (NIX-2612e)
 
 All documentation is written in English.
 
@@ -8,6 +8,9 @@ All documentation is written in English.
 * [Language tour](user/language-tour.md) - the language by example
 * [**Language specification**](user/language-specification.md) - normative, edition 2612c, **frozen**
 * [**Language specification, edition 2612d**](user/language-specification-2612d.md) - addendum to 2612c, **frozen**
+* [**Language specification, edition 2612e**](user/language-specification-2612e.md) - addendum to 2612d, **frozen**
+* [Targets](user/targets.md) - Linux x86-64/x86/AArch64, Windows, freestanding
+* [Language server and VS Code](user/language-server.md)
 * [The `nix` tool](user/nix-tool.md) - projects, dependencies, tests, `nix fmt`
 * [libix reference](user/libix-reference.md) - the standard library
 * [The nixedit editor](user/editor.md) - editing and building from the terminal
@@ -19,6 +22,8 @@ All documentation is written in English.
 * [x86-64 backend](dev/x86-64-backend.md) - registers, ABI, encoder, ELF
 * [libix internals](dev/libix-internals.md) - allocator and arena design
 * [Editor internals](dev/editor-internals.md)
+* [Back ends](dev/backends.md) - x86-64, AArch64, x86-32, PE
+* [Language server internals](dev/lsp-internals.md)
 * [Tools internals](dev/tools-internals.md) - `nix` project tool and `nix fmt`
 * [Building and testing](dev/building-and-testing.md) - includes spec-to-test map
 * [Coding style](dev/coding-style.md)

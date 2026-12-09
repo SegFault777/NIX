@@ -49,6 +49,16 @@ for name in allocator arena fizzbuzz hello multi pointers semantics syscall enum
     fi
 done
 
+# ... and programs written for edition 2612d must keep their meaning under 2612e.
+for name in allocator arena fizzbuzz hello multi pointers semantics syscall enum_match defer_loop fnptr struct_values misc_features regalloc generics slices edition_2612d range_max; do
+    if ! python3 bin/nixc --edition 2612d -I tests/cases/lib "tests/cases/$name.nix" -o "$tmp/d_$name"; then bad "edition-2612d/$name (compile)"; continue; fi
+    if "$tmp/d_$name" > "$tmp/d_$name.actual" 2>&1 && diff -u "tests/cases/$name.out" "$tmp/d_$name.actual" > /dev/null; then
+        ok "edition-2612d/$name"
+    else
+        bad "edition-2612d/$name (output)"
+    fi
+done
+
 for src in tests/compat/*.nix; do
     name=$(basename "$src" .nix)
     args=$(sed -n '1s/^-- nixc-args: //p' "$src")

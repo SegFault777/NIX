@@ -26,14 +26,18 @@ Design
 from . import types as T
 from .errors import NixError
 from .sema import wrap
-from .x64 import (BY_NAME, INVERT, JCC, R8, R9, R10, R11, RAX, RBP, RCX, RDI, RDX, RSI, RSP,
+from .x64 import (BY_NAME, INVERT, JCC, R8, R9, R10, R11, RAX, RBP, RBX, RCX, RDI, RDX, RSI, RSP,
                   Mem, format_text)
 from .asm import assemble
+from .targets import DEFAULT as DEFAULT_TARGET
 from .elf import link
 
 POOL = [R10, R11, R8, R9, RSI, RDI]
 ARGREGS = [RDI, RSI, RDX, RCX, R8, R9]
 SYSREGS = [RAX, RDI, RSI, RDX, R10, R8, R9]
+HW_REGS = {"outb": [RDX, RAX], "inb": [RDX], "halt": []}
+WIN_IMPORTS = {"kernel32.dll": ["GetStdHandle", "WriteFile", "ReadFile", "ExitProcess", "VirtualAlloc",
+                                 "VirtualFree", "GetTickCount64"]}
 COMPARE = {"==", "!=", "<", "<=", ">", ">="}
 CC = {"==": ("e", "e"), "!=": ("ne", "ne"), "<": ("l", "b"), "<=": ("le", "be"),
       ">": ("g", "a"), ">=": ("ge", "ae")}
@@ -113,6 +117,9 @@ class CodeGen:
         self.nlabel = 0
         self.busy = set()
         self.oob_used = False
+        self.target = getattr(program, "target", None) or DEFAULT_TARGET
+        self.stack_size = 65536          # freestanding targets: size of the initial stack
+        self.image_base = None           # freestanding targets: load address
 
     # ---- emission helpers ---------------------------------------------
     def emit(self, op, *args):
@@ -193,27 +200,64 @@ class CodeGen:
         entry = self.prog.entry.symbols["main"]
         self.line = 0
         self.label("_start")
-        self.emit("mov", RDI, Mem(RSP, 0, 8))
-        self.emit("lea", RSI, Mem(RSP, 8, 8))
-        self.emit("call", self.proc_label(entry))
-        self.emit("mov", RDI, RAX)
-        self.emit("mov", RAX, 231)           # exit_group
-        self.emit("syscall")
+        osname = self.target.os
+        if osname == "none":
+            # no loader, no kernel: set up a stack, call main, stop the processor
+            self.bss.insert(0, ("__nix_stack", self.stack_size))
+            self.emit("lea", RSP, Mem(None, self.stack_size, 8, "__nix_stack"))
+            self.emit("zero", RDI)
+            self.emit("zero", RSI)
+            self.emit("call", self.proc_label(entry))
+            self.label("__nix_halt")
+            self.emit("cli")
+            self.emit("hlt")
+            self.emit("jmp", "__nix_halt")
+        else:
+            if osname == "windows":
+                self.emit("sub", RSP, 8)       # entered with rsp = 8 (mod 16)
+                # argc = 1, argv = { "", NULL }: the same shape a Linux program sees
+                while len(self.data) % 8:
+                    self.data += b"\0"
+                self.data_labels["__nix_argv"] = len(self.data)
+                self.data_relocs.append((len(self.data), self.string(b"")))
+                self.data += b"\0" * 16
+                self.emit("mov", RDI, 1)
+                self.emit("lea", RSI, Mem(None, 0, 8, "__nix_argv"))
+            else:
+                self.emit("mov", RDI, Mem(RSP, 0, 8))
+                self.emit("lea", RSI, Mem(RSP, 8, 8))
+            self.emit("call", self.proc_label(entry))
+            self.emit("mov", RDI, RAX)
+            self.emit("mov", RAX, 231)           # exit_group
+            self.emit_syscall()
         while self.queue:
             self.gen_proc(self.queue.pop(0))
         if self.oob_used:
-            msg = b"panic: index or slice bound out of range\n"
             self.label("__nix_oob")
-            self.emit("lea", RSI, Mem(None, 0, 8, self.string(msg)))
-            self.emit("mov", RDX, len(msg))
-            self.emit("mov", RDI, 2)
-            self.emit("mov", RAX, 1)
-            self.emit("syscall")
-            self.emit("mov", RDI, 134)
-            self.emit("mov", RAX, 231)
-            self.emit("syscall")
+            if osname == "none":
+                self.emit("jmp", "__nix_halt")
+            else:
+                msg = b"panic: index or slice bound out of range\n"
+                self.emit("lea", RSI, Mem(None, 0, 8, self.string(msg)))
+                self.emit("mov", RDX, len(msg))
+                self.emit("mov", RDI, 2)
+                self.emit("mov", RAX, 1)
+                self.emit_syscall()
+                self.emit("mov", RDI, 134)
+                self.emit("mov", RAX, 231)
+                self.emit_syscall()
+        if osname == "windows":
+            self.windows_shim()
         self.items = peephole(self.items)
         return self
+
+    def emit_syscall(self):
+        """The `syscall` intrinsic: Linux x86-64 register convention on every OS;
+        on Windows it calls the translation shim."""
+        if self.target.os == "windows":
+            self.emit("call", "__nix_syscall")
+        else:
+            self.emit("syscall")
 
     def gen_proc(self, sym):
         node = sym.node
@@ -261,9 +305,114 @@ class CodeGen:
             off = (off + 15) & ~15
             bss_labels[name] = off
             off += size
+        if self.target.fmt == "pe":
+            from .pe import link as link_pe
+            image, addr = link_pe(asm, self.rodata, self.rodata_labels, self.data, self.data_relocs,
+                                  self.data_labels, bss_labels, off, WIN_IMPORTS)
+            return image, asm, addr
+        kw = {"base": self.image_base} if self.image_base else {}
         image, addr = link(asm, self.rodata, self.rodata_labels, self.data, self.data_relocs,
-                           self.data_labels, bss_labels, off)
+                           self.data_labels, bss_labels, off, **kw)
         return image, asm, addr
+
+    def emit_builtin(self, name):
+        if name == "syscall":
+            self.emit_syscall()
+        elif name == "outb":
+            self.emit("out_dx_al")
+        elif name == "inb":
+            self.emit("in_al_dx")
+            self.emit("ext", "zx8", RAX)
+        elif name == "halt":
+            self.emit("cli")
+            self.emit("hlt")
+
+    def windows_shim(self):
+        """__nix_syscall: the Linux x86-64 `syscall` interface on top of kernel32.
+        Preserves every register except rax, rcx and r11, like the instruction."""
+        e, L = self.emit, self.label
+        imp = lambda n: Mem(None, 0, 8, "__imp_" + n)
+        L("__nix_syscall")
+        e("push", RBP)
+        e("mov", RBP, RSP)
+        for r in (RBX, RDX, RSI, RDI, R8, R9, R10):
+            e("push", r)
+        e("mov", RBX, RSP)                    # NIX code does not promise 16-byte alignment: align here
+        e("and", RSP, -16)
+        e("sub", RSP, 64)                     # 32 bytes shadow space + scratch
+        e("mov", Mem(RSP, 56, 8), RDX)
+        for nr, tag in ((1, "write"), (0, "read"), (231, "exit"), (60, "exit"), (9, "mmap"),
+                        (11, "munmap"), (39, "getpid"), (62, "kill"), (228, "clock")):
+            e("cmp", RAX, nr)
+            e("je", f"__nix_sys_{tag}" if nr not in (60,) else "__nix_sys_exit")
+        e("mov", RAX, -38)                    # ENOSYS
+        e("jmp", "__nix_sys_done")
+        for tag, fn in (("write", "WriteFile"), ("read", "ReadFile")):
+            L(f"__nix_sys_{tag}")
+            e("mov", RCX, -10)                # fd 0/1/2 -> STD_INPUT/OUTPUT/ERROR_HANDLE
+            e("sub", RCX, RDI)
+            e("call", imp("GetStdHandle"))
+            e("mov", RCX, RAX)
+            e("mov", RDX, RSI)
+            e("mov", R8, Mem(RSP, 56, 8))
+            e("lea", R9, Mem(RSP, 48, 8))
+            e("mov", Mem(RSP, 32, 8), 0)
+            e("mov", Mem(RSP, 48, 8), 0)
+            e("call", imp(fn))
+            e("ext", "zx32", RAX)
+            e("test", RAX, RAX)
+            e("je", f"__nix_sys_{tag}_fail")
+            e("load", RAX, Mem(RSP, 48, 4), False)
+            e("jmp", "__nix_sys_done")
+            L(f"__nix_sys_{tag}_fail")
+            e("mov", RAX, -5 if tag == "write" else 0)   # EIO / treat a failed read as end of input
+            e("jmp", "__nix_sys_done")
+        L("__nix_sys_exit")
+        e("mov", RCX, RDI)
+        e("call", imp("ExitProcess"))
+        e("ud2")
+        L("__nix_sys_mmap")
+        e("zero", RCX)
+        e("mov", RDX, RSI)
+        e("mov", R8, 0x3000)                  # MEM_COMMIT | MEM_RESERVE
+        e("mov", R9, 4)                       # PAGE_READWRITE
+        e("call", imp("VirtualAlloc"))
+        e("test", RAX, RAX)
+        e("jne", "__nix_sys_done")
+        e("mov", RAX, -12)                    # ENOMEM
+        e("jmp", "__nix_sys_done")
+        L("__nix_sys_munmap")
+        e("mov", RCX, RDI)
+        e("zero", RDX)
+        e("mov", R8, 0x8000)                  # MEM_RELEASE
+        e("call", imp("VirtualFree"))
+        e("zero", RAX)
+        e("jmp", "__nix_sys_done")
+        L("__nix_sys_getpid")
+        e("mov", RAX, 1)
+        e("jmp", "__nix_sys_done")
+        L("__nix_sys_kill")
+        e("zero", RAX)
+        e("cmp", RSI, 6)                      # SIGABRT terminates with status 134
+        e("jne", "__nix_sys_done")
+        e("mov", RCX, 134)
+        e("call", imp("ExitProcess"))
+        e("ud2")
+        L("__nix_sys_clock")
+        e("call", imp("GetTickCount64"))      # milliseconds -> timespec
+        e("zero", RDX)
+        e("mov", RCX, 1000)
+        e("div", RCX)
+        e("mov", Mem(RSI, 0, 8), RAX)
+        e("imul3", RDX, RDX, 1000000)
+        e("mov", Mem(RSI, 8, 8), RDX)
+        e("zero", RAX)
+        L("__nix_sys_done")
+        e("mov", RSP, RBX)
+        for r in (R10, R9, R8, RDI, RSI, RDX, RBX):
+            e("pop", r)
+        e("pop", RBP)
+        e("ret")
 
     # ---- small helpers -------------------------------------------------
     def load_imm(self, r, v):
@@ -1354,10 +1503,11 @@ class CodeGen:
     # ---- calls ---------------------------------------------------------
     def call(self, e, sret_dest=None):
         self.line = e.line
-        builtin = getattr(e, "builtin", None) == "syscall"
+        bname = getattr(e, "builtin", None)
+        builtin = bname is not None
         if builtin:
             ptys = [T.I64] * len(e.args)
-            regs = SYSREGS
+            regs = HW_REGS.get(bname, SYSREGS)
             sret = False
         else:
             ft = e.ftype
@@ -1381,7 +1531,7 @@ class CodeGen:
             self.emit("push", f)
             self.release(f)
         total = len(e.args) + (1 if sret else 0)
-        if (indirect and total > 6) or (builtin and total > 7):
+        if (indirect and total > 6) or (builtin and total > len(regs)):
             raise NixError("too many arguments for this call", e.line)
         nstack = max(0, total - len(regs)) if not builtin else 0
         if nstack:
@@ -1451,7 +1601,7 @@ class CodeGen:
             else:
                 self.emit("lea", r, payload.copy(size=8))
         if builtin:
-            self.emit("syscall")
+            self.emit_builtin(bname)
         elif indirect:
             self.emit("pop", RAX)
             self.emit("call", RAX)
@@ -1462,7 +1612,7 @@ class CodeGen:
         for r in reversed(live):
             self.emit("pop", r)
         self.busy |= set(live)
-        if not builtin and ft.ret is T.VOID:
+        if bname in ("outb", "halt") or (not builtin and ft.ret is T.VOID):
             return None
         res = self.alloc()
         self.emit("mov", res, RAX)

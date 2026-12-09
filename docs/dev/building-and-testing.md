@@ -16,6 +16,8 @@ make test       # same as: sh tests/run_tests.sh
 | `tests/traps/*.nix` | Must compile and abort with status 134; the `-- expect-trap:` line names the stderr text |
 | `tests/compat/*.nix` | Programs that must keep their meaning under `--edition 2612c` |
 | `edition-2612c/*` (in `run_tests.sh`) | 14 programs compiled with `--edition 2612c` give the same output |
+| `tests/test_lsp.py` | The language server over stdio (`tests/lsp_client.py`): diagnostics, hover, definition, references, rename, completion, hints |
+| `tests/test_targets.py`, `tests/run_targets.py`, `tests/emu.py` | Every target runs the test cases and the fuzz oracle (qemu-user for foreign Linux targets, Unicorn for Windows and freestanding images) |
 | `tests/test_editor.py`, `tests/test_fmt.py`, `tests/test_nixpkg.py` | Headless editor, formatter (idempotence, token preservation, repo is formatted) and `nix` tool integration tests: `python3 -m unittest tests.test_editor tests.test_fmt tests.test_nixpkg` |
 
 ### Adding a test

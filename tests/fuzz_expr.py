@@ -7,7 +7,7 @@ branches, loops) are compiled and run; their output is compared with a Python
 model of the language semantics (usual arithmetic conversions, wrap-around,
 truncating division).
 
-usage: python3 tests/fuzz_expr.py [COUNT] [FIRST_SEED]
+usage: python3 tests/fuzz_expr.py [COUNT] [FIRST_SEED] [TARGET]
 """
 import random
 import subprocess
@@ -205,18 +205,29 @@ def gen_program(seed):
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 100
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    target = None
+    if len(sys.argv) > 3:
+        sys.path.insert(0, str(ROOT / "tests"))
+        from nixc.targets import resolve
+        import run_targets
+        target = resolve(sys.argv[3])
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
         for seed in range(first, first + count):
             src, expected = gen_program(seed)
             f = Path(tmp) / "p.nix"
             f.write_text(src)
-            r = subprocess.run([sys.executable, str(ROOT / "bin" / "nixc"), str(f), "-o",
-                                str(Path(tmp) / "p")], capture_output=True, text=True)
+            exe = str(Path(tmp) / ("p" + (target.suffix if target else "")))
+            cmd = [sys.executable, str(ROOT / "bin" / "nixc"), str(f), "-o", exe]
+            if target:
+                cmd += ["--target", target.triple]
+            r = subprocess.run(cmd, capture_output=True, text=True)
             if r.returncode:
                 got = "COMPILE ERROR: " + r.stderr.strip()
+            elif target:
+                got = run_targets.run_case(target, str(f), exe).decode()
             else:
-                got = subprocess.run([str(Path(tmp) / "p")], capture_output=True, text=True).stdout
+                got = subprocess.run([exe], capture_output=True, text=True).stdout
             if got != expected:
                 bad += 1
                 Path(f"/tmp/fuzz_fail_{seed}.nix").write_text(src)

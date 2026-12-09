@@ -29,7 +29,7 @@ def die(msg, code=1):
 
 def open_project(args):
     root = mf.find_root(args.dir or ".")
-    return Project(root, args.registry)
+    return Project(root, args.registry, target=getattr(args, "target", None))
 
 
 # ---- commands ------------------------------------------------------------
@@ -74,6 +74,9 @@ def cmd_run(args):
         return die("several binaries: choose one with --bin (" + ", ".join(n for n, _ in bins) + ")")
     built = proj.build(plan, bins[0][0])
     status("Running", str(built[0][1].relative_to(proj.root)))
+    if proj.triple.arch != "x86_64" or proj.triple.os != "linux":
+        from nixc.driver import run_executable
+        return run_executable(built[0][1], proj.triple)
     return run_program(built[0][1], args.args)
 
 
@@ -279,6 +282,7 @@ def build_parser():
                           ("run", cmd_run, "build and run the program")):
         p = add(name, fn, hlp)
         p.add_argument("--locked", action="store_true", help="fail if nix.lock needs changes")
+        p.add_argument("--target", metavar="TRIPLE", help="compile for another target (see nixc --list-targets)")
         if name != "check":
             p.add_argument("--bin", help="select a binary")
         if name == "build":

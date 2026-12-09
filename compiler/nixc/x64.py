@@ -129,14 +129,20 @@ def fmt(op, args):
         return f"{op} {a[0].names[8]}, cl"
     if op in ("shli", "shri", "sari"):
         return f"{op[:3]} {a[0].names[8]}, {a[1]}"
-    if op in ("cqo", "ret", "syscall", "ud2"):
+    if op in ("cqo", "ret", "syscall", "ud2", "hlt", "cli"):
         return op
+    if op == "out_dx_al":
+        return "out dx, al"
+    if op == "in_al_dx":
+        return "in al, dx"
     if op == "rep_movsb":
         return "rep movsb"
     if op == "rep_stosb":
         return "rep stosb"
     if op == "call":
         x = a[0]
+        if isinstance(x, Mem):
+            return f"call {fmt_mem(x)}"
         return f"call {x.names[8] if isinstance(x, Reg) else x}"
     if op == "jmp" or op in JCC:
         return f"{op} {a[0]}"

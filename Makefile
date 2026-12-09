@@ -6,7 +6,10 @@ PREFIX ?= /usr/local
 
 test:
 	sh tests/run_tests.sh
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest tests.test_editor tests.test_fmt tests.test_nixpkg
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest tests.test_editor tests.test_fmt tests.test_nixpkg tests.test_lsp tests.test_targets
+
+vsix:
+	$(PYTHON) editors/vscode/build_vsix.py dist
 
 fmt:
 	$(PYTHON) bin/nix fmt examples libix tests/cases
@@ -29,5 +32,6 @@ install:
 	ln -sf $(PREFIX)/share/nix/bin/nixc $(PREFIX)/bin/nixc
 	ln -sf $(PREFIX)/share/nix/bin/nixedit $(PREFIX)/bin/nixedit
 	ln -sf $(PREFIX)/share/nix/bin/nix $(PREFIX)/bin/nix
+	ln -sf $(PREFIX)/share/nix/bin/nixls $(PREFIX)/bin/nixls
 
-.PHONY: test fmt examples edit clean install
+.PHONY: test fmt examples vsix edit clean install

@@ -21,6 +21,16 @@ resolved types are `types.Type` objects stored in `.ty`.
   is a struct literal; `[N]T {` starts an array literal; `if` in expression
   position is an if-expression.
 
+## Positions, targets (2612e)
+
+`lexer.Pos` is an `int` (the line) with `.col`/`.end`; tokens and AST nodes carry it, so
+`NixError` has `col/end_col`. `targets.py` holds the target table; `Loader` passes it
+to `Program.target`, `types.configure(ptr_bits)` sets the pointer width before analysis
+(`T.USIZE`, `T.PTR_SIZE`), `Sema` uses it to reject `syscall` on freestanding targets,
+to declare `outb/inb/halt`, and to lay out stack-passed parameters for the stack-machine
+back ends. `Module.edition` makes edition checks possible in the type checker.
+See [back ends](backends.md).
+
 ## Editions (2612d)
 
 `lexer.EDITIONS = ("2612c", "2612d")` and `EDITION` is the newest. The parser

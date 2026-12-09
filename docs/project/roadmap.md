@@ -1,7 +1,9 @@
 # Roadmap
 
-Status of NIX-2612d: language editions 2612c and 2612d frozen, register-based
-x86-64 backend, libix in NIX, `nix` project tool and `nix fmt`. Items are in rough priority order and are not promises.
+Status of NIX-2612e: language editions 2612c, 2612d and 2612e frozen, register-based
+x86-64 backend, stack-machine back ends for AArch64 and x86-32, Windows and
+freestanding targets, libix in NIX, `nix` project tool, `nix fmt`, language server
+and VS Code extension. Items are in rough priority order and are not promises.
 Language items become new **editions** (see [spec freeze](spec-freeze.md)); all
 of them are expressible without changing the meaning of 2612c programs.
 
@@ -35,6 +37,8 @@ of them are expressible without changing the meaning of 2612c programs.
 ## Tools
 
 * nixedit: search and replace, multiple buffers, mouse, jump-to-definition.
-* Language server (LSP).
+* Language server: semantic tokens, code actions, call hierarchy; target selection.
+* Register allocation and an optimiser for the AArch64 / x86-32 generator; `-S` listings.
+* Windows: verification on real systems; more kernel32 services; `.dll` output.
 * `nix publish` to remote registries; registry server.
 * Done in 2612d: package manager and build tool (`nix`), formatter (`nix fmt`).

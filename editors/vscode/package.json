@@ -1,0 +1,83 @@
+{
+  "name": "nix-lang",
+  "displayName": "NIX Language",
+  "description": "Language support for the NIX programming language: diagnostics, completion, go to definition, references, rename, hover and inferred types.",
+  "version": "2612.5.0",
+  "publisher": "nix-lang",
+  "license": "GPL-3.0-or-later",
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Formatters", "Snippets"],
+  "keywords": ["nix-lang", "nixc", "systems", "language server"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nixlang",
+        "aliases": ["NIX", "nix-lang"],
+        "extensions": [".nix"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "nixlang", "scopeName": "source.nixlang", "path": "./syntaxes/nix.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "nixlang", "path": "./snippets/nix.json" }
+    ],
+    "configuration": {
+      "title": "NIX",
+      "properties": {
+        "nix.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Python 3 interpreter used to run the NIX tools. Empty: 'python3' ('py -3' on Windows)."
+        },
+        "nix.home": {
+          "type": "string",
+          "default": "",
+          "description": "Directory of a NIX installation (containing compiler/ and libix/). Empty: the copy bundled with this extension."
+        },
+        "nix.inlayHints.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inferred types, including generic instantiations, as inlay hints."
+        },
+        "nix.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Trace communication with the language server."
+        }
+      }
+    },
+    "commands": [
+      { "command": "nix.restartServer", "title": "NIX: Restart Language Server" },
+      { "command": "nix.runFile", "title": "NIX: Build and Run Current File" },
+      { "command": "nix.showVersion", "title": "NIX: Show Toolchain Version" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "nix.runFile", "when": "resourceLangId == nixlang", "group": "navigation" }
+      ]
+    },
+    "configurationDefaults": {
+      "[nixlang]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.formatOnSave": false
+      }
+    }
+  },
+  "scripts": {
+    "package": "vsce package --no-dependencies=false"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0"
+  },
+  "repository": { "type": "git", "url": "https://example.invalid/nix" },
+  "icon": "media/icon.png"
+}

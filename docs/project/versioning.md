@@ -7,16 +7,16 @@ NIX releases are named **NIX-YYMMx**:
 * `x` - a lowercase letter naming the revision inside the cycle
   (`a` is the first, `b` the next, ...).
 
-`NIX-2612a` to `NIX-2612d` are the first four revisions of the December 2026
-cycle; `NIX-2612d` is the current version.
+`NIX-2612a` to `NIX-2612e` are the first five revisions of the December 2026
+cycle; `NIX-2612e` is the current version.
 
 ## Language edition and release
 
 The **language edition** has the same form as a release name without the
 prefix (`2612c`). It names the version of the language specification, which
-changes much less often than the compiler. Editions `2612c` and `2612d` are
+changes much less often than the compiler. Editions `2612c`, `2612d` and `2612e` are
 [frozen](spec-freeze.md). A release implements one or more editions;
-`nixc --version` prints the release, `nixc --edition 2612c` (or `2612d`)
+`nixc --version` prints the release, `nixc --edition 2612c` (or `2612d`, `2612e`)
 selects the edition. `nix --version` prints the release too.
 
 ## Rules

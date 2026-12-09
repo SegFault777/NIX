@@ -11,6 +11,7 @@ from pathlib import Path
 from .errors import NixError
 from .lexer import tokenize
 from .parser import Parser
+from .targets import DEFAULT as DEFAULT_TARGET, target_source
 from .version import EDITION
 
 
@@ -21,6 +22,9 @@ class Module:
         self.prefix = "_".join(path) + "_"
         self.filename = str(filename)
         self.items = items
+        self.edition = EDITION           # language edition this module is compiled with
+        self.tokens = None               # token list and source text (kept for language tools)
+        self.src = None
         self.symbols = {}                # name -> Symbol (filled by sema)
         self.aliases = {}                # tuple(path) -> Module
 
@@ -30,6 +34,10 @@ class Program:
         self.modules = []                # in load order, entry first
         self.by_name = {}
         self.entry = None
+        self.target = DEFAULT_TARGET
+
+
+VIRTUAL_TARGET = "<ix.target>"
 
 
 def libix_dir(home):
@@ -41,22 +49,45 @@ def parse_file(path, edition=EDITION):
     return Parser(tokenize(src, str(path), edition), str(path), edition).parse_program()
 
 
+def parse_source(src, path, edition=EDITION):
+    """Parse source text; returns (items, tokens).  Language tools override
+    `Loader.parse` to use their own text (open editor buffers) and a parser
+    that recovers from errors."""
+    toks = tokenize(src, str(path), edition)
+    return Parser(toks, str(path), edition).parse_program(), toks
+
+
 class Loader:
     def __init__(self, home, include_dirs=(), edition=EDITION, packages=None,
-                 package_editions=None):
+                 package_editions=None, target=None):
+        self.target = target or DEFAULT_TARGET
         self.home = Path(home)
         self.include = [Path(d) for d in include_dirs]
         self.edition = edition
         self.packages = {k: Path(v) for k, v in (packages or {}).items()}
         self.package_editions = package_editions or {}
         self.prog = Program()
+        self.prog.target = self.target
+
+    def read(self, path):
+        """Source text of a file (`ix.target` is generated for the target)."""
+        if str(path) == VIRTUAL_TARGET:
+            return target_source(self.target)
+        return Path(path).read_text(encoding="utf-8")
+
+    def parse(self, path, edition):
+        """Read and parse one file; returns (items, tokens, source text)."""
+        src = self.read(path)
+        items, toks = parse_source(src, path, edition)
+        return items, toks, src
 
     def load_entry(self, path):
         path = Path(path)
-        items = parse_file(path, self.edition)
+        items, toks, src = self.parse(path, self.edition)
         decl = next((i for i in items if i.kind == "module"), None)
         mpath = decl.path if decl else [path.stem.replace("-", "_")]
         mod = self._register(mpath, path, items)
+        mod.tokens, mod.src, mod.edition = toks, src, self.edition
         self.prog.entry = mod
         self._resolve_uses(mod)
         self.ensure(["ix", "mem"])           # `region` needs the arena API
@@ -84,8 +115,12 @@ class Loader:
         return self.package_editions.get(mpath[0], self.edition)
 
     def _find(self, mpath, importer):
+        if mpath == ["ix", "target"]:
+            return Path(VIRTUAL_TARGET)
         if mpath[0] == "ix":
-            cand = [libix_dir(self.home).joinpath(*mpath[1:]).with_suffix(".nix")]
+            rel = Path(*mpath[1:]).with_suffix(".nix")
+            cand = [self.home / "libix" / "targets" / self.target.os / rel,   # OS specific override
+                    libix_dir(self.home) / rel]
         elif mpath[0] in self.packages:
             root = self.packages[mpath[0]]
             cand = [root.joinpath(*mpath[1:]).with_suffix(".nix") if len(mpath) > 1
@@ -106,8 +141,9 @@ class Loader:
         f = self._find(mpath, importer)
         if f is None:
             raise NixError(f"cannot find module '{name}'", line, importer_name)
-        items = parse_file(f, self.edition_of(mpath))
+        items, toks, src = self.parse(f, self.edition_of(mpath))
         mod = self._register(mpath, f, items)
+        mod.tokens, mod.src, mod.edition = toks, src, self.edition_of(mpath)
         self._resolve_uses(mod)
         return mod
 

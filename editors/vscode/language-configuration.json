@@ -1,0 +1,20 @@
+{
+  "comments": { "lineComment": "--" },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClosingPairs": [
+    { "open": "(", "close": ")" },
+    { "open": "[", "close": "]" },
+    { "open": "{", "close": "}" },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] },
+    { "open": "'", "close": "'", "notIn": ["string", "comment"] }
+  ],
+  "surroundingPairs": [["(", ")"], ["[", "]"], ["{", "}"], ["\"", "\""], ["'", "'"]],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(pub\\s+)?(proc\\b.*\\bis|(\\w+\\s*:\\s*)?(while|for|loop)\\b.*(\\bdo)?|if\\b.*\\bthen|elif\\b.*\\bthen|else|match\\b.*\\bdo|when\\b.*\\bthen|region\\b.*\\bdo|defer\\s+do|(pub\\s+)?type\\b.*=\\s*(struct|union|enum)\\b.*)\\s*$",
+    "decreaseIndentPattern": "^\\s*(end|elif\\b.*|else|when\\b.*)\\s*$"
+  },
+  "onEnterRules": [
+    { "beforeText": "^\\s*--.*$", "action": { "indent": "none", "appendText": "-- " } }
+  ],
+  "folding": { "markers": { "start": "^\\s*(pub\\s+)?proc\\b", "end": "^end\\b" } }
+}

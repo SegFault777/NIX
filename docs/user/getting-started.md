@@ -48,7 +48,8 @@ wsl ./hello.elf                       # run the Linux program through WSL
 | `--listing` | Print `address  machine-code  assembly` for every instruction |
 | `--run` | Run the program after building |
 | `-I DIR` | Extra directory searched for modules |
-| `--edition E` | Language edition to compile (`2612c` or `2612d`, default `2612d`) |
+| `--edition E` | Language edition to compile (`2612c`, `2612d` or `2612e`, default `2612e`) |
+| `--target T` | Target: other CPUs, Windows or bare metal, see [targets](targets.md) |
 | `--version` | Print the NIX version |
 
 ## Projects with `nix`
@@ -81,5 +82,6 @@ Errors are reported as `file:line: error: message`, for example
 
 Next: the [language tour](language-tour.md), the
 [language specification](language-specification.md) (2612c) with the
-[2612d addendum](language-specification-2612d.md), the [`nix` tool](nix-tool.md)
+[2612d](language-specification-2612d.md) and [2612e](language-specification-2612e.md) addenda,
+the [`nix` tool](nix-tool.md), the [language server](language-server.md)
 and the [editor](editor.md).

@@ -59,6 +59,13 @@ Unbuffered I/O on file descriptors 0 (stdin), 1 (stdout), 2 (stderr).
 
 | `print_bytes(s: []u8)`, `println_bytes(s: []u8)` | Write a byte slice (2612d) |
 
+## ix.target (2612e, generated)
+
+`ARCH`, `OS`, `PTR_BITS`, `PTR_SIZE`, `CPU_LEVEL` and the constants `ARCH_*`, `OS_*`
+describe the compilation target, see [spec 2612e, E4](language-specification-2612e.md).
+`ix.sys` has a freestanding version in `libix/targets/none/` (serial port COM1, static
+16 MiB heap) that is chosen automatically for `x86_64-unknown-none`; the interface is the same.
+
 ## ix.vec (2612d)
 
 `Vec[T]` is a growable array (`data`, `len`, `cap`). All procedures are generic.

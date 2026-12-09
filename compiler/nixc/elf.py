@@ -15,11 +15,12 @@ PAGE = 0x1000
 
 
 def link(asm, rodata, rodata_labels, data, data_relocs, data_labels, bss_labels, bss_size,
-         entry="_start"):
+         entry="_start", base=BASE):
     """Resolve labels, patch rel32 / abs64 fields and return (ELF image, addresses).
 
     `data` is a bytearray; `data_relocs` lists (offset, label) 8-byte absolute
     addresses to store inside it."""
+    BASE = base
     text_addr = BASE + HDRS
     ro_off = (len(asm.code) + 15) & ~15
     ro_addr = text_addr + ro_off

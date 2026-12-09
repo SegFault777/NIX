@@ -10,6 +10,8 @@ class NixError(Exception):
         super().__init__(message)
         self.message = message
         self.line = line
+        self.col = getattr(line, "col", None)       # set when the position is a lexer Pos
+        self.end_col = getattr(line, "end", None)
         self.filename = filename
 
     def __str__(self):

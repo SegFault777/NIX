@@ -32,6 +32,7 @@ target/         build output (git-ignored)
 name = "hello"            # lowercase letters, digits, underscores
 version = "0.1.0"         # semantic version
 edition = "2612d"         # language edition used to compile this package
+target = "x86_64-unknown-linux-gnu"   # optional default target (see targets.md)
 description = ""
 license = "GPL-3.0-or-later"
 
@@ -47,7 +48,7 @@ local = { path = "../local", version = "0.3" }  # from a directory
 | Command | Meaning |
 |---------|---------|
 | `new NAME [--lib]` / `init [NAME]` | Create a project in a new / the current directory |
-| `build [--bin B] [--asm] [-v] [--locked]` | Compile into `target/bin/` |
+| `build [--bin B] [--asm] [-v] [--locked] [--target T]` | Compile into `target/bin/` (`target/<triple>/bin/` for other targets) |
 | `check` | Type-check only |
 | `run [--bin B] [-- args]` | Build and run |
 | `test [FILTER] [--update] [--locked]` | Run `tests/*.nix` and compare with `.out`; `--update` rewrites `.out` |

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "NIX",
+  "scopeName": "source.nixlang",
+  "patterns": [
+    { "include": "#comment" }, { "include": "#string" }, { "include": "#char" },
+    { "include": "#number" }, { "include": "#declaration" }, { "include": "#keyword" },
+    { "include": "#type" }, { "include": "#constant" }, { "include": "#operator" },
+    { "include": "#call" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.double-dash.nixlang", "match": "--.*$" },
+    "string": {
+      "name": "string.quoted.double.nixlang", "begin": "\"", "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.nixlang", "match": "\\\\(x[0-9a-fA-F]{2}|.)" }]
+    },
+    "char": { "name": "string.quoted.single.nixlang", "match": "'(\\\\(x[0-9a-fA-F]{2}|.)|[^'\\\\])'" },
+    "number": {
+      "patterns": [
+        { "name": "constant.numeric.hex.nixlang", "match": "\\b0x[0-9a-fA-F_]+\\b" },
+        { "name": "constant.numeric.binary.nixlang", "match": "\\b0b[01_]+\\b" },
+        { "name": "constant.numeric.decimal.nixlang", "match": "\\b\\d[\\d_]*\\b" }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        { "match": "\\b(proc)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "keyword.declaration.function.nixlang" }, "2": { "name": "entity.name.function.nixlang" } } },
+        { "match": "\\b(type)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "keyword.declaration.type.nixlang" }, "2": { "name": "entity.name.type.nixlang" } } },
+        { "match": "\\b(const)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "keyword.declaration.const.nixlang" }, "2": { "name": "variable.other.constant.nixlang" } } },
+        { "match": "\\b(module|use)\\s+([A-Za-z_][\\w.]*)", "captures": { "1": { "name": "keyword.control.import.nixlang" }, "2": { "name": "entity.name.namespace.nixlang" } } }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.control.nixlang", "match": "\\b(if|then|elif|else|while|do|for|in|loop|match|when|return|break|continue|defer|region|end|is)\\b" },
+        { "name": "keyword.other.nixlang", "match": "\\b(pub|var|val|static|struct|union|enum|cast|sizeof|alignof|as)\\b" },
+        { "name": "keyword.operator.word.nixlang", "match": "\\b(and|or|not|band|bor|bxor|bnot|shl|shr)\\b" },
+        { "name": "invalid.illegal.reserved.nixlang", "match": "\\b(asm|extern|trait|impl|generic|async|await|volatile|atomic)\\b" }
+      ]
+    },
+    "type": {
+      "patterns": [
+        { "name": "support.type.builtin.nixlang", "match": "\\b(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize|bool|void)\\b" },
+        { "name": "entity.name.type.nixlang", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
+      ]
+    },
+    "constant": { "name": "constant.language.nixlang", "match": "\\b(true|false|nil)\\b" },
+    "operator": { "name": "keyword.operator.nixlang", "match": "\\.\\.=|\\.\\.|->|==|!=|<=|>=|\\+=|-=|\\*=|/=|%=|[-+*/%<>=@^]" },
+    "call": { "match": "\\b([a-z_]\\w*)\\s*(?=\\()", "captures": { "1": { "name": "entity.name.function.call.nixlang" } } }
+  }
+}

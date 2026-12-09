@@ -129,6 +129,11 @@ next page  .data   (file backed)       \  one PT_LOAD, R+W
   products) 2612c runs about 2.4x faster than 2612b and produces binaries about
   half the size.
 
+## Targets (2612e)
+
+The same generator produces the Windows (PE32+) and freestanding (ELF, no OS) images;
+see [back ends](backends.md). AArch64 and x86-32 use a separate generator.
+
 ## 2612d regression check
 
 Compiling the 14 programs of the `edition-2612c/*` loop with `--edition 2612c`

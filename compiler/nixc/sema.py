@@ -81,6 +81,9 @@ def c_div(a, b):
     return q if (a < 0) == (b < 0) else -q
 
 
+HW_BUILTINS = {"outb": 2, "inb": 1, "halt": 0}
+
+
 class Sema:
     def __init__(self, program):
         self.prog = program
@@ -546,14 +549,15 @@ class Sema:
             node.psyms.append(p)
             idx += 1
         for p in node.psyms:
-            p.stack_arg = p.argidx - 6 if p.argidx >= 6 else None
+            p.stack_arg = (p.argidx - 6 if p.argidx >= 6 else None) if self.prog.target.arch == "x86_64" \
+                else p.argidx                  # other backends pass every argument on the stack
         self.block(node.body, new_scope=True)
         self.finalize(node)
         self.tmap = {}
 
     def finalize(self, node):
         """Decide which scalars live in callee-saved registers and lay out the frame."""
-        cands = [s for s in self.syms if not s.addr_taken and s.weight > 0
+        cands = [s for s in self.syms if not s.addr_taken and s.weight > 0 and self.prog.target.arch == "x86_64"
                  and (T.is_scalar(s.ty) or s.indirect)]
         cands.sort(key=lambda s: -s.weight)
         for s, r in zip(cands, PROMOTE_REGS):
@@ -565,7 +569,11 @@ class Sema:
             if s.reg:
                 continue
             if s.kind == "param" and s.stack_arg is not None:
-                s.disp = 16 + 8 * s.stack_arg
+                tg = self.prog.target
+                if tg.arch == "x86_64":
+                    s.disp = 16 + 8 * s.stack_arg
+                else:                          # pushed left to right: argument 0 is the deepest
+                    s.disp = tg.arg_base + tg.arg_slot * (len(node.psyms) - 1 - s.argidx)
                 continue
             if s.indirect or s.kind == "param":
                 size, al = 8, 8
@@ -629,8 +637,13 @@ class Sema:
             if ty is T.VOID:
                 self.err("variable cannot be void", s.line)
             s.rty = ty
+            if getattr(s, "constexpr", False):
+                if s.init.cv is None or not T.is_intlike(ty):
+                    self.err(f"the initializer of constant '{s.name}' must be a constant integer, bool or enum expression", s.line)
             s.sym = self.declare_local(s.name, ty, s.line)
             s.sym.const = s.const
+            if getattr(s, "constexpr", False):
+                s.sym.cv = wrap(s.init.cv, ty)
             self.use(s.sym)
         elif k == "assign":
             lt = self.ex(s.lhs)
@@ -841,7 +854,7 @@ class Sema:
         if k == "econst" or k == "sizeof":
             return e.val
         if k == "ident":
-            return e.sym.value if e.sym.kind == "const" else None
+            return e.sym.value if e.sym.kind == "const" else getattr(e.sym, "cv", None)
         if k == "un" and e.e.cv is not None:
             v = e.e.cv
             r = {"-": -v, "~": ~v, "!": int(not v)}[e.op]
@@ -911,12 +924,17 @@ class Sema:
             bt = self.ex(e.e)
             if bt.kind == "slice":
                 if e.name == "len":
-                    e.off = 8
-                    return T.U64
+                    e.off = T.PTR_SIZE
+                    return T.USIZE
                 if e.name == "ptr":
                     e.off = 0
                     return T.Ptr(bt.of)
                 self.err("a slice has the fields 'ptr' and 'len'", e.line)
+            if bt.kind == "arr" and e.name == "len":
+                if self.mod.edition < "2612e":
+                    self.err("array '.len' requires language edition 2612e", e.line)
+                e.kind, e.val = "econst", bt.n
+                return T.USIZE
             if bt.kind == "ptr" and bt.to.kind == "struct":
                 self.err(f"'{e.name}' is accessed through a pointer: write p^.{e.name} to dereference first", e.line)
             if bt.kind != "struct":
@@ -987,7 +1005,7 @@ class Sema:
             t = self.resolve_type(self.mod, e.tsyn, e.line)
             self.ensure_laid(t)
             e.val = T.align_of(t) if getattr(e, "align", False) else T.size_of(t)
-            return T.U64
+            return T.USIZE
         if k == "typeexpr":
             self.err("a type is not a value here", e.line)
         if k == "slice":
@@ -1094,10 +1112,29 @@ class Sema:
             self.assignable(first, t, e.line)
         return first
 
+    def hw_builtin(self, e, name):
+        """Freestanding x86 intrinsics: outb(port, value), inb(port) -> u8, halt()."""
+        if self.prog.target.arch not in ("x86_64", "x86"):
+            self.err(f"'{name}' exists only on x86 targets ({self.prog.target.triple})", e.line)
+        want = HW_BUILTINS[name]
+        if len(e.args) != want:
+            self.err(f"'{name}' takes {want} argument(s), got {len(e.args)}", e.line)
+        for a in e.args:
+            if not T.is_intlike(T.decay(self.ex(a))):
+                self.err(f"'{name}' arguments must be integers", a.line)
+        e.builtin = name
+        return T.U8 if name == "inb" else T.VOID
+
     def call(self, e):
         fn = e.fn
+        if fn.kind == "ident" and fn.name in HW_BUILTINS and not self.lookup_local(fn.name) \
+                and fn.name not in self.mod.symbols:
+            return self.hw_builtin(e, fn.name)
         if fn.kind == "ident" and fn.name == "syscall" and not self.lookup_local("syscall") \
                 and "syscall" not in self.mod.symbols:
+            if self.prog.target.os == "none":
+                self.err("'syscall' is not available on a target without an operating system "
+                         f"({self.prog.target.triple})", e.line)
             if not 1 <= len(e.args) <= 7:
                 self.err("syscall takes a number and up to 6 arguments", e.line)
             for a in e.args:

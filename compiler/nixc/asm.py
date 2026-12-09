@@ -162,12 +162,20 @@ def encode(op, a):
         return b"\x0F\x05", None
     if op == "ud2":
         return b"\x0F\x0B", None
+    if op == "hlt":
+        return b"\xF4", None
+    if op == "cli":
+        return b"\xFA", None
+    if op == "out_dx_al":
+        return b"\xEE", None
+    if op == "in_al_dx":
+        return b"\xEC", None
     if op == "rep_movsb":
         return b"\xF3\xA4", None
     if op == "rep_stosb":
         return b"\xF3\xAA", None
     if op == "call":
-        if isinstance(a[0], Reg):
+        if isinstance(a[0], (Reg, Mem)):
             return enc_rm(b"\xFF", 2, a[0], w=0)
         return b"\xE8\0\0\0\0", (1, a[0], 0)
     if op == "jmp":

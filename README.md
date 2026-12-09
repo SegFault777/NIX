@@ -10,9 +10,10 @@ hand, and talk to the kernel. Its syntax is deliberately **unlike C and Rust**:
 no semicolons, no braces, no header files, no preprocessor, keyword-closed
 blocks, postfix dereference, and word operators.
 
-Current version: **NIX-2612d** - language editions **2612c and 2612d are frozen**
-(see the [2612c specification](docs/user/language-specification.md) and the
-[2612d addendum](docs/user/language-specification-2612d.md))
+Current version: **NIX-2612e** - language editions **2612c, 2612d and 2612e are frozen**
+(see the [2612c specification](docs/user/language-specification.md) and the addenda
+[2612d](docs/user/language-specification-2612d.md) and
+[2612e](docs/user/language-specification-2612e.md))
 
 Since NIX-2612b the compiler no longer goes through C, and since NIX-2612c it
 generates **register-based** code (promoted locals, fused compare-and-branch,
@@ -60,6 +61,17 @@ are shown in an output pane and the cursor jumps to the failing line. **Ctrl-E**
 opens a command line (`build`, `run`, `asm`, `save`, `open`, `!<any shell
 command>`). See [`docs/user/editor.md`](docs/user/editor.md).
 
+## Editor support and targets
+
+* **Language server** `bin/nixls` and a **VS Code extension** (`editors/vscode`,
+  build with `python3 editors/vscode/build_vsix.py`): live errors, completion,
+  go to definition, references, rename, hover and inferred/generic/slice types.
+  See [`docs/user/language-server.md`](docs/user/language-server.md).
+* **Targets**: `nixc --target` builds for `x86_64-unknown-none`,
+  `x86_64-pc-windows-msvc`, `i386`/`i486`/`i586`/`i686` and
+  `aarch64-unknown-linux-gnu` besides the default Linux x86-64.
+  See [`docs/user/targets.md`](docs/user/targets.md).
+
 ## The project tool: `nix`
 
 `nix` builds and manages whole projects: `nix new`, `build`, `run`, `test`,
@@ -103,9 +115,11 @@ end
 | `compiler/nixc/` | Compiler: lexer, parser, loader, semantic analysis, x86-64 code generator, machine-code encoder, ELF writer, driver |
 | `compiler/nixedit/` | The built-in editor |
 | `compiler/nixfmt/` | The `nix fmt` formatter |
+| `compiler/nixls/` | The language server |
+| `editors/vscode/` | VS Code extension sources and the `.vsix` build script |
 | `compiler/nixpkg/` | The `nix` project tool (manifest, resolver, lock file, registry, tests) |
 | `libix/src/` | libix, the runtime library, written in NIX (`mem`, `str`, `io`, `math`, `sys`, `vec`, `slice`) |
-| `bin/` | Launchers: `nixc`, `nixedit`, `nix` (+ `.ps1` and `.cmd` for Windows) |
+| `bin/` | Launchers: `nixc`, `nixedit`, `nix`, `nixls` (+ `.ps1` and `.cmd` for Windows) |
 | `examples/` | Example programs |
 | `tests/` | Regression tests (`cases/`, `errors/`, `traps/`, `compat/`, fuzz, unittest suites) |
 | `docs/user/` | Tutorials and references for NIX programmers |
@@ -121,13 +135,15 @@ NIX-2612c froze the language; edition 2612d only adds to it
 ([freeze policy](docs/project/spec-freeze.md)). Edition 2612c has: modules with
 `pub` visibility, structs (by value, literals), enums, type aliases, procedure
 values, `match`, `defer`, `region`, `loop`, if-expressions, constants and
-initialised globals. Edition 2612d adds **generics** (types and procedures),
+initialised globals. Edition 2612e adds `%=`, local `const`, array `.len`, `ix.target` and port
+intrinsics for x86; the target list is in [`docs/user/targets.md`](docs/user/targets.md).
+Edition 2612d adds **generics** (types and procedures),
 **slices** with bounds-checked indexing and slicing, **unions**, **labeled
 loops**, inclusive ranges and range patterns, `static` locals, `alignof` and
 `use ... as`. Use `--edition 2612c` to compile as the older edition. See
 [`docs/project/roadmap.md`](docs/project/roadmap.md) for what comes next.
-Target: Linux x86-64. Not yet in the language: floating point (reserved),
-other CPUs and operating systems.
+Default target: Linux x86-64 (seven further targets, see above). Not yet in the
+language: floating point (reserved).
 
 ## Licensing
 

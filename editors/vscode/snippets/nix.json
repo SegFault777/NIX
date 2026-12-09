@@ -1,0 +1,14 @@
+{
+  "procedure": { "prefix": "proc", "body": ["proc ${1:name}(${2}) -> ${3:i32} is", "    $0", "end"], "description": "Procedure" },
+  "generic procedure": { "prefix": "procg", "body": ["proc ${1:name}[${2:T}](${3:a}: ${2:T}) -> ${2:T} is", "    $0", "end"], "description": "Generic procedure (2612d)" },
+  "main": { "prefix": "main", "body": ["proc main() -> i32 is", "    $0", "    return 0", "end"], "description": "Program entry point" },
+  "struct": { "prefix": "struct", "body": ["type ${1:Name} = struct", "    ${2:field}: ${3:i32}", "end"], "description": "Struct type" },
+  "enum": { "prefix": "enum", "body": ["type ${1:Name} = enum", "    ${2:first}", "    ${3:second}", "end"], "description": "Enum type" },
+  "if": { "prefix": "if", "body": ["if ${1:cond} then", "    $0", "end"] },
+  "ifelse": { "prefix": "ifelse", "body": ["if ${1:cond} then", "    $2", "else", "    $0", "end"] },
+  "while": { "prefix": "while", "body": ["while ${1:cond} do", "    $0", "end"] },
+  "for range": { "prefix": "for", "body": ["for ${1:i} in ${2:0}..${3:n} do", "    $0", "end"] },
+  "for each": { "prefix": "foreach", "body": ["for ${1:i}, ${2:x} in ${3:items} do", "    $0", "end"], "description": "Index and element loop (2612d)" },
+  "match": { "prefix": "match", "body": ["match ${1:value} do", "    when ${2:0} then", "        $0", "    else", "    end", "end"] },
+  "region": { "prefix": "region", "body": ["region ${1:arena} do", "    $0", "end"] }
+}

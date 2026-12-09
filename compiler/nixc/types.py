@@ -58,7 +58,7 @@ class Slice(Type):
 
     def __init__(self, of):
         self.of = of
-        self.size, self.align = 16, 8
+        self.size, self.align = 2 * PTR_SIZE, PTR_SIZE
 
 
 class Struct(Type):
@@ -82,6 +82,17 @@ VOID = PrimT("void", "void", 0)
 LIT = PrimT("integer constant", "lit", 8)   # untyped integer literal
 NIL = PrimT("nil", "nil", 8)
 
+USIZE = U64        # the pointer-sized unsigned type of the selected target
+ISIZE = I64
+PTR_SIZE = 8
+
+
+def configure(ptr_bits):
+    """Select the pointer width of the target (32 or 64).  Call before compiling."""
+    global USIZE, ISIZE, PTR_SIZE
+    PTR_SIZE = ptr_bits // 8
+    USIZE, ISIZE = (U32, I32) if ptr_bits == 32 else (U64, I64)
+    BUILTIN["usize"], BUILTIN["isize"] = USIZE, ISIZE
 BUILTIN = {"i8": I8, "i16": I16, "i32": I32, "i64": I64, "isize": I64,
            "u8": U8, "u16": U16, "u32": U32, "u64": U64, "usize": U64,
            "bool": BOOL, "void": VOID}
@@ -131,7 +142,7 @@ def size_of(t):
         return t.size
     if k == "enum":
         return t.base.size
-    return t.size if k in ("int", "bool", "lit", "nil") else 8 if k in ("ptr", "fn") else 0
+    return t.size if k in ("int", "bool", "lit", "nil") else PTR_SIZE if k in ("ptr", "fn") else 0
 
 
 def align_of(t):

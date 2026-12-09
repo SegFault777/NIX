@@ -1,20 +1,22 @@
 # Language specification freeze
 
-Editions **2612c** and **2612d** of the NIX language are **frozen**.
+Editions **2612c**, **2612d** and **2612e** of the NIX language are **frozen**.
 
 | Edition | Normative text | Notes |
 |---------|----------------|-------|
 | 2612c | [`language-specification.md`](../user/language-specification.md) | First frozen edition. The text is kept byte-for-byte. |
 | 2612d | [`language-specification-2612d.md`](../user/language-specification-2612d.md) | 2612c plus the listed additions (generics, slices, unions, labeled loops, ranges, `static`, `alignof`, `use ... as`). |
 
-The 2612d document is an addendum: it states only what changes against 2612c.
-Edition 2612d is frozen from the NIX-2612d release on.
+| 2612e | [`language-specification-2612e.md`](../user/language-specification-2612e.md) | 2612d plus `%=`, local `const`, array `.len`, `ix.target`, x86 port intrinsics, and the target data model. |
+
+The 2612d and 2612e documents are addenda: it states only what changes against 2612c.
+Edition 2612d is frozen from the NIX-2612d release on, edition 2612e from NIX-2612e.
 
 ## What "frozen" means
 
 1. **Stability.** A program that is valid under edition 2612c has the same
    meaning under every later edition of the compiler. The compiler accepts
-   `--edition 2612c` and `--edition 2612d` (default: the newest) and rejects
+   `--edition 2612c`, `2612d` and `2612e` (default: the newest) and rejects
    other values; future compilers will accept all editions they still support.
    Constructs of a newer edition are diagnosed when an older one is selected.
 2. **No silent changes.** The text of the specification only changes through
@@ -68,3 +70,16 @@ either a compiler bug or needs an erratum or edition.
   `--edition 2612c` and compares their output.
 * Not part of the language definition: libix additions (`ix.vec`, `ix.slice`,
   `io.print_bytes`) and the tools `nix`, `nix fmt` and `nixedit`.
+
+## Edition 2612e record
+
+* Gating: `%=`, local `const` (parser) and array `.len` (type checker, per module
+  edition) are errors under older editions (`tests/errors/gate_*`). `ix.target`,
+  `outb`, `inb`, `halt` and the targets add no syntax; they cannot change the meaning
+  of existing programs (a program that defines its own `outb` shadows the intrinsic).
+* Regression guard: `tests/run_tests.sh` compiles 14 programs under `--edition 2612c`
+  and 18 under `--edition 2612d`.
+* The default target `x86_64-unknown-linux-gnu` produces the same code as before
+  for all programs of the older editions.
+* Not part of the language definition: the language server `nixls`, the VS Code
+  extension, the back ends and the target list (only the data model in E5 is normative).

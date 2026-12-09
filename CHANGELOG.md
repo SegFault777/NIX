@@ -1,5 +1,37 @@
 # Changelog
 
+## NIX-2612e (December 2026)
+
+**Language server, VS Code extension, seven new targets, small language additions.**
+
+* **`nixls`**: language server (LSP 3.17 over stdio, Python only): live syntax and
+  type diagnostics with error recovery, completion, go to definition, references,
+  rename, hover, inlay hints (inferred types, generic instantiations, slice types),
+  signature help, outline, folding and formatting. See
+  [docs/user/language-server.md](docs/user/language-server.md).
+* **VS Code extension** (`editors/vscode`, `build_vsix.py`): `.vsix` with syntax
+  highlighting, snippets and the bundled toolchain.
+* **Targets** (`nixc --target`, `nix build --target`, `target =` in `nix.toml`):
+  `x86_64-unknown-none` (freestanding ELF, serial console libix),
+  `x86_64-pc-windows-msvc` (PE32+ over kernel32), `i386`, `i486`, `i586`, `i686`
+  (ELF32; full 64-bit integers) and `aarch64-unknown-linux-gnu`. See
+  [docs/user/targets.md](docs/user/targets.md). The new AArch64 and x86-32 code
+  generator is simple (stack machine, no register allocation) and about ten times
+  slower than x86-64 on a benchmark. The Windows target is verified in a CPU emulator,
+  not on a real Windows system.
+* **Edition 2612e** ([addendum](docs/user/language-specification-2612e.md)): `%=`,
+  local `const`, array `.len`, the generated module `ix.target`, intrinsics `outb`,
+  `inb`, `halt` for x86 targets. `usize`/`isize` and pointers follow the target.
+* **Compiler**: tokens and AST nodes carry columns (`lexer.Pos`, an `int` subclass,
+  so nothing else changed); `Loader.parse`/`read` hooks; `--list-targets`,
+  `--image-base`, `--stack-size`.
+* **Tests**: 98 checks in `tests/run_tests.sh`, 71 unit tests (editor, formatter,
+  package tool, language server) and `tests/test_targets.py` (all targets: test
+  cases and the fuzz oracle under qemu-user / Unicorn).
+* Known limits: the language server analyses for the default target; code for
+  AArch64 and x86-32 is unoptimised; no listing (`-S`) for those targets; division
+  by zero is not trapped on AArch64.
+
 ## NIX-2612d (December 2026)
 
 **Language edition 2612d, the `nix` project tool and the `nix fmt` formatter.**

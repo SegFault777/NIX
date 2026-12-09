@@ -36,6 +36,7 @@ class Manifest:
         self.name = self._req(pkg, "name")
         self.version = self._req(pkg, "version")
         self.edition = pkg.get("edition", EDITIONS[-1])
+        self.target = pkg.get("target")                 # default compilation target (optional)
         self.description = pkg.get("description", "")
         self.license = pkg.get("license", "")
         if not NAME_RE.match(self.name) or self.name in RESERVED_NAMES:
